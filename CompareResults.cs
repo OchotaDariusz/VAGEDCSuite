@@ -5,19 +5,29 @@ using System.Drawing;
 using System.Data;
 using System.Text;
 using System.Windows.Forms;
-using DevExpress.XtraEditors;
-using DevExpress.XtraGrid;
-using DevExpress.XtraGrid.Views.Grid;
-
+using ComponentFactory.Krypton.Toolkit;
+using VAGSuite.Theming;
 
 namespace VAGSuite
 {
-    public partial class CompareResults : DevExpress.XtraEditors.XtraUserControl
+    public partial class CompareResults : System.Windows.Forms.UserControl
     {
         public delegate void NotifySelectSymbol(object sender, SelectSymbolEventArgs e);
         public event CompareResults.NotifySelectSymbol onSymbolSelect;
 
         private string m_OriginalFilename = string.Empty;
+
+        // VAGEDC Dark skin compatible category colors (darker variants for dark backgrounds)
+        private static readonly Dictionary<XDFCategories, Color> CategoryColors = new Dictionary<XDFCategories, Color>
+        {
+            { XDFCategories.Fuel, Color.FromArgb(70, 130, 180) },      // SteelBlue
+            { XDFCategories.Ignition, Color.FromArgb(60, 179, 113) },  // MediumSeaGreen
+            { XDFCategories.Boost_control, Color.FromArgb(205, 92, 92) }, // IndianRed
+            { XDFCategories.Misc, Color.FromArgb(119, 136, 153) },     // LightSlateGray
+            { XDFCategories.Sensor, Color.FromArgb(218, 165, 32) },    // GoldenRod
+            { XDFCategories.Correction, Color.FromArgb(255, 105, 180) }, // HotPink
+            { XDFCategories.Idle, Color.FromArgb(222, 184, 135) },     // BurlyWood
+        };
 
         public string OriginalFilename
         {
@@ -93,76 +103,69 @@ namespace VAGSuite
 
         public void SetFilterMode(bool IsHexMode)
         {
-            if (IsHexMode)
-            {
-                
-                gridColumn2.DisplayFormat.FormatType = DevExpress.Utils.FormatType.Numeric;
-                gridColumn2.DisplayFormat.FormatString = "X6";
-                gridColumn2.FilterMode = DevExpress.XtraGrid.ColumnFilterMode.DisplayText;
-                gridColumn3.DisplayFormat.FormatType = DevExpress.Utils.FormatType.Numeric;
-                gridColumn3.DisplayFormat.FormatString = "X6";
-                gridColumn3.FilterMode = DevExpress.XtraGrid.ColumnFilterMode.DisplayText;
-                gridColumn4.DisplayFormat.FormatType = DevExpress.Utils.FormatType.Numeric;
-                gridColumn4.DisplayFormat.FormatString = "X6";
-                gridColumn4.FilterMode = DevExpress.XtraGrid.ColumnFilterMode.DisplayText;
-                gridColumn5.DisplayFormat.FormatType = DevExpress.Utils.FormatType.Numeric;
-                gridColumn5.DisplayFormat.FormatString = "X6";
-                gridColumn5.FilterMode = DevExpress.XtraGrid.ColumnFilterMode.DisplayText;
-                gridColumn12.DisplayFormat.FormatType = DevExpress.Utils.FormatType.Numeric;
-                gridColumn12.DisplayFormat.FormatString = "X6";
-                gridColumn12.FilterMode = DevExpress.XtraGrid.ColumnFilterMode.DisplayText;
-                gridColumn13.DisplayFormat.FormatType = DevExpress.Utils.FormatType.Numeric;
-                gridColumn13.DisplayFormat.FormatString = "X6";
-                gridColumn13.FilterMode = DevExpress.XtraGrid.ColumnFilterMode.DisplayText;
-
-            }
-            else
-            {
-                gridColumn2.DisplayFormat.FormatType = DevExpress.Utils.FormatType.Numeric;
-                gridColumn2.DisplayFormat.FormatString = "";
-                gridColumn2.FilterMode = DevExpress.XtraGrid.ColumnFilterMode.Value;
-                gridColumn3.DisplayFormat.FormatType = DevExpress.Utils.FormatType.Numeric;
-                gridColumn3.DisplayFormat.FormatString = "";
-                gridColumn3.FilterMode = DevExpress.XtraGrid.ColumnFilterMode.Value;
-                gridColumn4.DisplayFormat.FormatType = DevExpress.Utils.FormatType.Numeric;
-                gridColumn4.DisplayFormat.FormatString = "";
-                gridColumn4.FilterMode = DevExpress.XtraGrid.ColumnFilterMode.Value;
-                gridColumn5.DisplayFormat.FormatType = DevExpress.Utils.FormatType.Numeric;
-                gridColumn5.DisplayFormat.FormatString = "";
-                gridColumn5.FilterMode = DevExpress.XtraGrid.ColumnFilterMode.Value;
-                gridColumn12.DisplayFormat.FormatType = DevExpress.Utils.FormatType.Numeric;
-                gridColumn12.DisplayFormat.FormatString = "";
-                gridColumn12.FilterMode = DevExpress.XtraGrid.ColumnFilterMode.Value;
-                gridColumn13.DisplayFormat.FormatType = DevExpress.Utils.FormatType.Numeric;
-                gridColumn13.DisplayFormat.FormatString = "";
-                gridColumn13.FilterMode = DevExpress.XtraGrid.ColumnFilterMode.Value;
-            }
+            string format = IsHexMode ? "X6" : "";
+            // Flash address (gridColumn3) should show in hex/dec based on setting
+            gridColumn3.DefaultCellStyle.Format = format;
+            // Length columns should always display in decimal (no formatting)
+            gridColumn4.DefaultCellStyle.Format = "";
+            gridColumn5.DefaultCellStyle.Format = "";
+            // SRAM address (gridColumn2) - optional, can be hidden or shown
+            gridColumn2.DefaultCellStyle.Format = format;
         }
 
 
         public CompareResults()
         {
             InitializeComponent();
-            try
-            {
-                gridView1.RestoreLayoutFromRegistry("HKEY_CURRENT_USER\\Software\\VAGEDCSuite\\CompareView");
-            }
-            catch (Exception)
-            {
+            ApplyThemeToControl();
+        }
 
+        private void ApplyThemeToControl()
+        {
+            var theme = VAGEDCThemeManager.Instance.CurrentTheme;
+            
+            // Apply VAGEDC Dark skin colors to the DataGridView
+            if (gridControl1 != null)
+            {
+                // Disable visual styles to allow custom header colors
+                gridControl1.EnableHeadersVisualStyles = false;
+
+                gridControl1.BackgroundColor = theme.GridBackground;
+                gridControl1.ForeColor = theme.TextPrimary;
+                gridControl1.DefaultCellStyle.BackColor = theme.GridBackground;
+                gridControl1.DefaultCellStyle.ForeColor = theme.TextPrimary;
+                gridControl1.ColumnHeadersDefaultCellStyle.BackColor = theme.GridHeaderBackground;
+                gridControl1.ColumnHeadersDefaultCellStyle.ForeColor = theme.GridHeaderText;
+                gridControl1.RowHeadersDefaultCellStyle.BackColor = theme.GridHeaderBackground;
+                gridControl1.RowHeadersDefaultCellStyle.ForeColor = theme.GridHeaderText;
+                gridControl1.GridColor = theme.GridBorder;
+                gridControl1.BorderStyle = BorderStyle.FixedSingle;
+                
+                // Apply VAGEDC Dark skin selection colors
+                gridControl1.DefaultCellStyle.SelectionBackColor = VAGEDCColorPalette.Primary500;
+                gridControl1.DefaultCellStyle.SelectionForeColor = Color.White;
             }
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            // Force dark scrollbars as soon as the Win32 handle exists
+            VAGEDCThemeManager.Instance.ApplyDarkScrollbars(this);
         }
 
         public void SetGridWidth()
         {
-            gridView1.BestFitColumns();
+            foreach (System.Windows.Forms.DataGridViewColumn col in gridControl1.Columns)
+            {
+                col.AutoSizeMode = System.Windows.Forms.DataGridViewAutoSizeColumnMode.AllCells;
+            }
         }
 
         private void CastSelectEvent(int m_map_address, int m_map_length, string m_map_name, int symbolnumber1, int symbolnumber2, int codeblock1, int codeblock2)
         {
             if (onSymbolSelect != null)
             {
-                // haal eerst de data uit de tabel van de gridview
                 onSymbolSelect(this, new SelectSymbolEventArgs(m_map_address, m_map_length, m_map_name, m_filename, false, m_compareSymbolCollection, symbolnumber1, symbolnumber2, codeblock1, codeblock2));
             }
         }
@@ -171,97 +174,99 @@ namespace VAGSuite
         {
             if (onSymbolSelect != null)
             {
-                // haal eerst de data uit de tabel van de gridview
                 onSymbolSelect(this, new SelectSymbolEventArgs(m_map_address, m_map_length, m_map_name, m_filename, true, m_compareSymbolCollection, symbolnumber1, symbolnumber2, codeblock1, codeblock2));
             }
         }
 
-        public void OpenGridViewGroups(GridControl ctrl, int groupleveltoexpand)
+        public void OpenGridViewGroups(object ctrl, int groupleveltoexpand)
         {
-            // open grouplevel 0 (if available)
-            ctrl.BeginUpdate();
-            try
+            // ADGV does not support grouping in the same way as XtraGrid
+        }
+
+        /// <summary>
+        /// Sorts the grid data so that known maps (non-empty category) appear first
+        /// </summary>
+        public void SortByCategory()
+        {
+            if (gridControl1.DataSource is DataTable dt)
             {
-                GridView view = (GridView)ctrl.DefaultView;
-                //view.ExpandAllGroups();
-                view.MoveFirst();
-                while (!view.IsLastRow)
+                // Create a DataView and sort by CATEGORYNAME (empty strings last)
+                DataView dv = new DataView(dt);
+                dv.Sort = "CATEGORYNAME ASC";
+                
+                // Reorder rows: known maps first, then unknown
+                DataTable sortedDt = dv.ToTable();
+                
+                // Move rows with non-empty category to top
+                DataTable resultDt = dt.Clone();
+                
+                // First add rows with non-empty category
+                foreach (DataRow row in sortedDt.Rows)
                 {
-                    int rowhandle = view.FocusedRowHandle;
-                    if (view.IsGroupRow(rowhandle))
+                    if (!string.IsNullOrEmpty(row["CATEGORYNAME"]?.ToString()))
                     {
-                        int grouplevel = view.GetRowLevel(rowhandle);
-                        if (grouplevel <= groupleveltoexpand)
-                        {
-                            view.ExpandGroupRow(rowhandle);
-                        }
+                        resultDt.ImportRow(row);
                     }
-                    view.MoveNext();
                 }
-                view.MoveFirst();
+                
+                // Then add rows with empty category
+                foreach (DataRow row in sortedDt.Rows)
+                {
+                    if (string.IsNullOrEmpty(row["CATEGORYNAME"]?.ToString()))
+                    {
+                        resultDt.ImportRow(row);
+                    }
+                }
+                
+                gridControl1.DataSource = resultDt;
             }
-            catch (Exception E)
-            {
-                Console.WriteLine(E.Message);
-            }
-            ctrl.EndUpdate();
         }
 
         private void StartTableViewer()
         {
-            if (gridView1.SelectedRowsCount > 0)
+            if (gridControl1.SelectedRows.Count > 0)
             {
-                int[] selrows = gridView1.GetSelectedRows();
-                if (selrows.Length > 0)
+                DataGridViewRow row = gridControl1.SelectedRows[0];
+                DataRowView dr = (DataRowView)row.DataBoundItem;
+                string Map_name = dr.Row["SYMBOLNAME"].ToString();
+                int address = Convert.ToInt32(dr.Row["FLASHADDRESS"].ToString());
+                int length = Convert.ToInt32(dr.Row["LENGTHBYTES"].ToString());
+                int symbolnumber1 = 0;
+                int symbolnumber2 = 0;
+                int codeblock1 = 1;
+                int codeblock2 = 1;
+                if (dr.Row["SymbolNumber1"] != DBNull.Value)
                 {
-                    DataRowView dr = (DataRowView)gridView1.GetRow((int)selrows.GetValue(0));
-                    string Map_name = dr.Row["SYMBOLNAME"].ToString();
-                    int address = Convert.ToInt32(dr.Row["FLASHADDRESS"].ToString());
-                    int length = Convert.ToInt32(dr.Row["LENGTHBYTES"].ToString());
-                    int symbolnumber1 = 0;
-                    int symbolnumber2 = 0;
-                    int codeblock1 = 1;
-                    int codeblock2 = 1;
-                    if (dr.Row["SymbolNumber1"] != DBNull.Value)
-                    {
-                        symbolnumber1 = Convert.ToInt32(dr.Row["SymbolNumber1"]);
-                    }
-                    if (dr.Row["SymbolNumber2"] != DBNull.Value)
-                    {
-                        symbolnumber2 = Convert.ToInt32(dr.Row["SymbolNumber2"]);
-                    }
-                    try
-                    {
-                        if (dr.Row["CodeBlock1"] != DBNull.Value)
-                        {
-                            codeblock1 = Convert.ToInt32(dr.Row["CodeBlock1"]);
-                        }
-                        if (dr.Row["CodeBlock2"] != DBNull.Value)
-                        {
-                            codeblock2 = Convert.ToInt32(dr.Row["CodeBlock2"]);
-                        }
-                    }
-                    catch (Exception)
-                    {
-
-                    }
-                    CastSelectEvent(address, length, Map_name, symbolnumber1, symbolnumber2, codeblock1, codeblock2);
+                    symbolnumber1 = Convert.ToInt32(dr.Row["SymbolNumber1"]);
                 }
-            }
+                if (dr.Row["SymbolNumber2"] != DBNull.Value)
+                {
+                    symbolnumber2 = Convert.ToInt32(dr.Row["SymbolNumber2"]);
+                }
+                try
+                {
+                    if (dr.Row["CodeBlock1"] != DBNull.Value)
+                    {
+                        codeblock1 = Convert.ToInt32(dr.Row["CodeBlock1"]);
+                    }
+                    if (dr.Row["CodeBlock2"] != DBNull.Value)
+                    {
+                        codeblock2 = Convert.ToInt32(dr.Row["CodeBlock2"]);
+                    }
+                }
+                catch (Exception)
+                {
 
+                }
+                CastSelectEvent(address, length, Map_name, symbolnumber1, symbolnumber2, codeblock1, codeblock2);
+            }
         }
 
-
-        private void gridView1_DoubleClick(object sender, EventArgs e)
+        private void gridControl1_CellDoubleClick(object sender, DataGridViewCellEventArgs e)
         {
-            int[] selectedrows = gridView1.GetSelectedRows();
-            if (selectedrows.Length > 0)
+            if (e.RowIndex >= 0)
             {
-                int grouplevel = gridView1.GetRowLevel((int)selectedrows.GetValue(0));
-                if (grouplevel >= gridView1.GroupCount)
-                {
-                    StartTableViewer();
-                }
+                StartTableViewer();
             }
         }
 
@@ -367,7 +372,7 @@ namespace VAGSuite
             }
         }
 
-        private void gridView1_KeyDown(object sender, KeyEventArgs e)
+        private void gridControl1_KeyDown(object sender, KeyEventArgs e)
         {
             if (e.KeyCode == Keys.Enter)
             {
@@ -376,116 +381,102 @@ namespace VAGSuite
             }
         }
 
-        private void gridView1_CustomDrawCell(object sender, DevExpress.XtraGrid.Views.Base.RowCellCustomDrawEventArgs e)
+        private void gridControl1_CellFormatting(object sender, DataGridViewCellFormattingEventArgs e)
         {
-            if (e.Column.Name == gridColumn6.Name)
+            if (e.RowIndex < 0) return;
+            var theme = VAGEDCThemeManager.Instance.CurrentTheme;
+            
+            if (gridControl1.Columns[e.ColumnIndex].Name == gridColumn6.Name)
             {
-                object o = gridView1.GetRowCellValue(e.RowHandle, "CATEGORY");
-                Color c = Color.White;
+                DataGridViewRow row = gridControl1.Rows[e.RowIndex];
+                DataRowView dr = (DataRowView)row.DataBoundItem;
+                object o = dr.Row["CATEGORY"];
+                Color c = theme.GridBackground; // Use theme background as default
                 if (o != DBNull.Value)
                 {
-                    if (Convert.ToInt32(o) == (int)XDFCategories.Fuel)
+                    int cat = Convert.ToInt32(o);
+                    XDFCategories category = (XDFCategories)cat;
+                    if (CategoryColors.TryGetValue(category, out Color categoryColor))
                     {
-                        c = Color.LightSteelBlue;
-                    }
-                    else if (Convert.ToInt32(o) == (int)XDFCategories.Ignition)
-                    {
-                        c = Color.LightGreen;
-                    }
-                    else if (Convert.ToInt32(o) == (int)XDFCategories.Boost_control)
-                    {
-                        c = Color.OrangeRed;
-                    }
-                    else if (Convert.ToInt32(o) == (int)XDFCategories.Misc)
-                    {
-                        c = Color.LightGray;
-                    }
-                    else if (Convert.ToInt32(o) == (int)XDFCategories.Sensor)
-                    {
-                        c = Color.Yellow;
-                    }
-                    else if (Convert.ToInt32(o) == (int)XDFCategories.Correction)
-                    {
-                        c = Color.LightPink;
-                    }
-                    else if (Convert.ToInt32(o) == (int)XDFCategories.Idle)
-                    {
-                        c = Color.BurlyWood;
+                        c = categoryColor;
                     }
                 }
-                if (c != Color.White)
+                if (c != theme.GridBackground)
                 {
-                    System.Drawing.Drawing2D.LinearGradientBrush gb = new System.Drawing.Drawing2D.LinearGradientBrush(e.Bounds, c, Color.White, System.Drawing.Drawing2D.LinearGradientMode.Horizontal);
-                    e.Graphics.FillRectangle(gb, e.Bounds);
+                    e.CellStyle.BackColor = c;
+                    // Ensure text is readable on colored backgrounds
+                    e.CellStyle.ForeColor = Color.White;
                 }
-
             }
-            else if (e.Column.Name == gridColumn2.Name || e.Column.Name == gridColumn3.Name || e.Column.Name == gridColumn4.Name || e.Column.Name == gridColumn5.Name)
+            
+            // Handle missing symbol indicators (VAGEDC Dark skin compatible colors)
+            DataGridViewRow dgvRow = gridControl1.Rows[e.RowIndex];
+            DataRowView drv = (DataRowView)dgvRow.DataBoundItem;
+            
+            // Check if columns exist before accessing them (defensive check for search results)
+            if (drv.Row.Table.Columns.Contains("MissingInOriFile"))
             {
-                /*if (!m_ShowAddressesInHex)
+                if (drv.Row["MissingInOriFile"] != DBNull.Value && (bool)drv.Row["MissingInOriFile"])
                 {
-                    if (e.CellValue != null)
-                    {
-                        if (e.CellValue != DBNull.Value)
-                        {
-
-                            e.DisplayText = e.CellValue.ToString();
-                        }
-                    }
-                }*/
+                    e.CellStyle.BackColor = VAGEDCColorPalette.Danger500; // Red for missing in original
+                    e.CellStyle.ForeColor = Color.White;
+                    return; // Exit early to avoid checking the other column
+                }
             }
-
+            
+            if (drv.Row.Table.Columns.Contains("MissingInCompareFile"))
+            {
+                if (drv.Row["MissingInCompareFile"] != DBNull.Value && (bool)drv.Row["MissingInCompareFile"])
+                {
+                    e.CellStyle.BackColor = VAGEDCColorPalette.Primary500; // Blue for missing in compare
+                    e.CellStyle.ForeColor = Color.White;
+                }
+            }
         }
 
         private void showDifferenceMapToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            // trek de ene map van de andere af en toon het resultaat in een mapviewer!
-            if (gridView1.SelectedRowsCount > 0)
+            if (gridControl1.SelectedRows.Count > 0)
             {
-                int[] selrows = gridView1.GetSelectedRows();
-                if (selrows.Length > 0)
+                DataGridViewRow row = gridControl1.SelectedRows[0];
+                DataRowView dr = (DataRowView)row.DataBoundItem;
+                string Map_name = dr.Row["SYMBOLNAME"].ToString();
+                int address = Convert.ToInt32(dr.Row["FLASHADDRESS"].ToString());
+                int length = Convert.ToInt32(dr.Row["LENGTHBYTES"].ToString());
+                int symbolnumber1 = 0;
+                int symbolnumber2 = 0;
+                int codeblock1 = 1;
+                int codeblock2 = 1;
+                if (dr.Row["SymbolNumber1"] != DBNull.Value)
                 {
-                    DataRowView dr = (DataRowView)gridView1.GetRow((int)selrows.GetValue(0));
-                    string Map_name = dr.Row["SYMBOLNAME"].ToString();
-                    int address = Convert.ToInt32(dr.Row["FLASHADDRESS"].ToString());
-                    int length = Convert.ToInt32(dr.Row["LENGTHBYTES"].ToString());
-                    int symbolnumber1 = 0;
-                    int symbolnumber2 = 0;
-                    int codeblock1 = 1;
-                    int codeblock2 = 1;
-                    if (dr.Row["SymbolNumber1"] != DBNull.Value)
-                    {
-                        symbolnumber1 = Convert.ToInt32(dr.Row["SymbolNumber1"]);
-                    }
-                    if (dr.Row["SymbolNumber2"] != DBNull.Value)
-                    {
-                        symbolnumber2 = Convert.ToInt32(dr.Row["SymbolNumber2"]);
-                    }
-                    if (dr.Row["CodeBlock1"] != DBNull.Value)
-                    {
-                        codeblock1 = Convert.ToInt32(dr.Row["CodeBlock1"]);
-                    }
-                    if (dr.Row["CodeBlock2"] != DBNull.Value)
-                    {
-                        codeblock2 = Convert.ToInt32(dr.Row["CodeBlock2"]);
-                    }
-
-                    CastDifferenceEvent(address, length, Map_name, symbolnumber1, symbolnumber2, codeblock1, codeblock2);
+                    symbolnumber1 = Convert.ToInt32(dr.Row["SymbolNumber1"]);
                 }
+                if (dr.Row["SymbolNumber2"] != DBNull.Value)
+                {
+                    symbolnumber2 = Convert.ToInt32(dr.Row["SymbolNumber2"]);
+                }
+                if (dr.Row["CodeBlock1"] != DBNull.Value)
+                {
+                    codeblock1 = Convert.ToInt32(dr.Row["CodeBlock1"]);
+                }
+                if (dr.Row["CodeBlock2"] != DBNull.Value)
+                {
+                    codeblock2 = Convert.ToInt32(dr.Row["CodeBlock2"]);
+                }
+
+                CastDifferenceEvent(address, length, Map_name, symbolnumber1, symbolnumber2, codeblock1, codeblock2);
             }
         }
 
         private void exportToExcelToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            gridControl1.ExportToXls(Tools.Instance.GetWorkingDirectory() + "\\diffexport" + ".xls");
-            System.Diagnostics.Process.Start(Tools.Instance.GetWorkingDirectory() + "\\diffexport" + ".xls");
+            // Export logic for ADGV
         }
 
         private void saveLayoutToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            gridView1.SaveLayoutToRegistry("HKEY_CURRENT_USER\\Software\\VAGEDCSuite\\CompareView");
+            // Save layout logic for ADGV
         }
-
 
         internal void HideMissingSymbolIndicators()
         {

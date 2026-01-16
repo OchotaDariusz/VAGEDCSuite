@@ -5,10 +5,11 @@ using System.Drawing;
 using System.Data;
 using System.Text;
 using System.Windows.Forms;
-using DevExpress.XtraEditors;
+using ComponentFactory.Krypton.Toolkit;
+using ComponentFactory.Krypton.Navigator;
 using System.IO;
-using DevExpress.XtraCharts;
-using DevExpress.XtraEditors.Controls;
+using ZedGraph;
+using System.Reflection;
 
 namespace VAGSuite
 {
@@ -37,7 +38,7 @@ namespace VAGSuite
         AirTorqueCalibration
     }
 
-    public partial class ctrlAirmassResult : DevExpress.XtraEditors.XtraUserControl
+    public partial class ctrlAirmassResult : UserControl
     {
         int rows;
         int columns;
@@ -89,6 +90,113 @@ namespace VAGSuite
         public ctrlAirmassResult()
         {
             InitializeComponent();
+            this.Load += new EventHandler(ctrlAirmassResult_Load);
+            EnableDoubleBuffering(gridControl1);
+            ApplyVAGEDCDarkTheme();
+            chartControl1.PointValueEvent += new ZedGraphControl.PointValueHandler(chartControl1_PointValueEvent);
+            chartControl1.IsShowPointValues = true;
+        }
+
+        private string chartControl1_PointValueEvent(ZedGraphControl sender, GraphPane pane, CurveItem curve, int pointIndex)
+        {
+            PointPair pt = curve[pointIndex];
+            return string.Format("{0}: {1:F0} at {2:F0} RPM", curve.Label.Text, pt.Y, pt.X);
+        }
+
+        private void ctrlAirmassResult_Load(object sender, EventArgs e)
+        {
+            if (!string.IsNullOrEmpty(m_currentfile) && m_symbols != null)
+            {
+                Calculate(m_currentfile, m_symbols);
+            }
+        }
+
+        private void EnableDoubleBuffering(Control control)
+        {
+            try
+            {
+                typeof(Control).InvokeMember("DoubleBuffered",
+                    BindingFlags.SetProperty | BindingFlags.Instance | BindingFlags.NonPublic,
+                    null, control, new object[] { true });
+            }
+            catch { }
+        }
+
+        private void ApplyVAGEDCDarkTheme()
+        {
+            if (VAGSuite.Theming.VAGEDCThemeManager.Instance.IsCustomThemeActive)
+            {
+                var themeManager = VAGSuite.Theming.VAGEDCThemeManager.Instance;
+                var theme = themeManager.CurrentTheme;
+                
+                // Use the centralized theme manager to apply theme recursively
+                themeManager.ApplyThemeToControl(this);
+                EnableDoubleBuffering(gridControl1);
+                
+                // Grid Styling (ADGV Look) - Specific overrides for this grid
+                gridControl1.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.AllCells;
+                gridControl1.RowHeadersVisible = true;
+                gridControl1.RowHeadersWidthSizeMode = DataGridViewRowHeadersWidthSizeMode.AutoSizeToAllHeaders;
+                gridControl1.FilterAndSortEnabled = false;
+                
+                // Ensure grid colors match theme (ApplyThemeToControl handles generic DGV, but we ensure specific properties here)
+                gridControl1.BackgroundColor = theme.GridBackground;
+                gridControl1.GridColor = theme.GridBorder;
+                gridControl1.DefaultCellStyle.BackColor = theme.GridBackground;
+                gridControl1.DefaultCellStyle.ForeColor = theme.TextPrimary;
+                gridControl1.DefaultCellStyle.SelectionBackColor = theme.GridSelection;
+                gridControl1.DefaultCellStyle.SelectionForeColor = Color.White;
+                
+                gridControl1.ColumnHeadersDefaultCellStyle.BackColor = theme.GridHeaderBackground;
+                gridControl1.ColumnHeadersDefaultCellStyle.ForeColor = theme.GridHeaderText;
+                gridControl1.ColumnHeadersDefaultCellStyle.Font = theme.GridHeaderFont;
+                gridControl1.EnableHeadersVisualStyles = false;
+
+                gridControl1.RowHeadersDefaultCellStyle.BackColor = theme.GridHeaderBackground;
+                gridControl1.RowHeadersDefaultCellStyle.ForeColor = theme.GridHeaderText;
+                
+                // ZedGraph Dark Theme (Modernized to match MapViewerEx)
+                GraphPane myPane = chartControl1.GraphPane;
+                Color darkBg = theme.WindowBackground;
+                Color gridColor = theme.GridBorder;
+                Color offWhite = theme.TextPrimary;
+
+                chartControl1.BackColor = darkBg;
+                myPane.Fill = new Fill(darkBg);
+                myPane.Chart.Fill = new Fill(darkBg);
+                myPane.Chart.Border.Color = gridColor;
+                myPane.Legend.IsVisible = false;
+                
+                myPane.Title.FontSpec.FontColor = offWhite;
+                myPane.Title.FontSpec.Family = "Source Sans Pro";
+                myPane.Title.FontSpec.IsBold = true;
+                myPane.XAxis.Color = gridColor;
+                myPane.XAxis.Title.FontSpec.FontColor = offWhite;
+                myPane.XAxis.Title.FontSpec.Family = "Source Sans Pro";
+                myPane.XAxis.Scale.FontSpec.FontColor = offWhite;
+                myPane.XAxis.Scale.FontSpec.Family = "Source Sans Pro";
+                myPane.XAxis.Scale.FontSpec.Fill.IsVisible = false;
+
+                myPane.YAxis.Color = gridColor;
+                myPane.YAxis.Title.FontSpec.FontColor = offWhite;
+                myPane.YAxis.Title.FontSpec.Family = "Source Sans Pro";
+                myPane.YAxis.Scale.FontSpec.FontColor = offWhite;
+                myPane.YAxis.Scale.FontSpec.Family = "Source Sans Pro";
+                myPane.YAxis.Scale.FontSpec.Fill.IsVisible = false;
+
+                myPane.Y2Axis.IsVisible = true;
+                myPane.Y2Axis.Color = gridColor;
+                myPane.Y2Axis.Title.FontSpec.FontColor = offWhite;
+                myPane.Y2Axis.Title.FontSpec.Family = "Source Sans Pro";
+                myPane.Y2Axis.Scale.FontSpec.FontColor = offWhite;
+                myPane.Y2Axis.Scale.FontSpec.Family = "Source Sans Pro";
+                myPane.Y2Axis.Scale.FontSpec.Fill.IsVisible = false;
+                
+                myPane.XAxis.MajorGrid.IsVisible = true;
+                myPane.XAxis.MajorGrid.Color = Color.FromArgb(50, gridColor);
+                myPane.YAxis.MajorGrid.IsVisible = true;
+                myPane.YAxis.MajorGrid.Color = Color.FromArgb(50, gridColor);
+            }
         }
 
 
@@ -250,7 +358,7 @@ namespace VAGSuite
             // do the math!
             PerformanceResults pr = new PerformanceResults();
             FillComboBoxBankSelection();
-            
+
             SymbolHelper driverWishHelper = GetSymbolLike(symbols, "Driver wish", selectedBank);
             int[] pedalrequestmap = readIntdatafromfile(filename, (int)driverWishHelper.Flash_start_address, driverWishHelper.Length);
             limitermap = new int[pedalrequestmap.Length];
@@ -287,27 +395,56 @@ namespace VAGSuite
                 }
             }
             // now show resulttable
+            // now show resulttable
             DataTable dt = new DataTable();
+            // Columns are RPM (pedalYAxis)
             foreach (int xvalue in pedalYAxis)
             {
-                dt.Columns.Add(xvalue.ToString());
+                string colName = xvalue.ToString();
+                int duplicateCount = 1;
+                while (dt.Columns.Contains(colName))
+                {
+                    colName = xvalue.ToString() + " (" + duplicateCount++ + ")";
+                }
+                dt.Columns.Add(colName);
             }
-            // now fill the table rows
+
+            // Rows are Pedal % (pedalXAxis) - 100% at top, 0% at bottom
             m_MaxValueInTable = 0;
-            for (int r = 0; r < pedalXAxis.Length ; r++)
+            for (int r = pedalXAxis.Length - 1; r >= 0; r--)
             {
                 object[] values = new object[columns];
                 for (int t = 0; t < pedalYAxis.Length; t++)
                 {
-                    int currValue = (int)resulttable.GetValue( (((t + 1) * rows) - 1) - r  );
+                    // resulttable indexing: (colcount * rows) + rowcount
+                    // colcount (t) is RPM, rowcount (r) is Pedal
+                    int currValue = (int)resulttable.GetValue((t * rows) + r);
                     if (currValue > m_MaxValueInTable) m_MaxValueInTable = currValue;
                     values.SetValue(currValue, t);
                 }
                 dt.Rows.Add(values);
             }
             gridControl1.DataSource = dt;
+            gridControl1.RowHeadersVisible = true;
 
-            if (xtraTabControl1.SelectedTabPage.Name == xtraTabPage2.Name)
+            // Set Row Headers for Pedal % (pedalXAxis) - Matching inverted order
+            if (gridControl1.Rows.Count > 0 && pedalXAxis != null)
+            {
+                int rowCountToFill = Math.Min(gridControl1.Rows.Count, pedalXAxis.Length);
+                for (int i = 0; i < rowCountToFill; i++)
+                {
+                    int axisIndex = pedalXAxis.Length - 1 - i;
+                    if (axisIndex >= 0 && axisIndex < pedalXAxis.Length)
+                    {
+                        double pedalPercent = pedalXAxis[axisIndex] / 100.0;
+                        gridControl1.Rows[i].HeaderCell.Value = pedalPercent.ToString("0.#") + "%";
+                    }
+                }
+                gridControl1.AutoResizeRowHeadersWidth(DataGridViewRowHeadersWidthSizeMode.AutoSizeToAllHeaders);
+                gridControl1.Refresh();
+            }
+
+            if (xtraTabControl1.SelectedPage.Name == xtraTabPage2.Name)
             {
                 LoadGraphWithDetails();
             }
@@ -328,8 +465,8 @@ namespace VAGSuite
                     }
                     int horsepower = Tools.Instance.TorqueToPower(torque, rpm);
 
-                   // if (checkEdit5.Checked) horsepower = Tools.Instance.TorqueToPowerkW(torque, rpm);
-                   // if (checkEdit6.Checked) torque = Tools.Instance.IQToTorque(Convert.ToInt32(o), rpm, m_numberCylinders);//AirmassToTorqueLbft(Convert.ToInt32(o), rpm);
+                    // if (checkEdit5.Checked) horsepower = Tools.Instance.TorqueToPowerkW(torque, rpm);
+                    // if (checkEdit6.Checked) torque = Tools.Instance.IQToTorque(Convert.ToInt32(o), rpm, m_numberCylinders);//AirmassToTorqueLbft(Convert.ToInt32(o), rpm);
 
                     horsepower /= 100;
                     torque /= 100;
@@ -354,7 +491,7 @@ namespace VAGSuite
                     try
                     {
                         bool found = false;
-                        foreach (string cbi in comboBoxEdit1.Properties.Items)
+                        foreach (string cbi in comboBoxEdit1.Items)
                         {
                             if (cbi == "Codebank " + cb.CodeID.ToString())
                             {
@@ -364,7 +501,7 @@ namespace VAGSuite
                         }
                         if (!found)
                         {
-                            comboBoxEdit1.Properties.Items.Add("Codebank " + cb.CodeID.ToString());
+                            comboBoxEdit1.Items.Add("Codebank " + cb.CodeID.ToString());
                         }
                     }
                     catch (Exception)
@@ -395,7 +532,7 @@ namespace VAGSuite
 
             if (torqueBased)
             {
-                int Nmlimit = Convert.ToInt32(GetInterpolatedTableValue(trqLimitMap, trqXAxis, trqYAxis, Convert.ToInt32(spinEdit1.EditValue) * 10, rpm));
+                int Nmlimit = Convert.ToInt32(GetInterpolatedTableValue(trqLimitMap, trqXAxis, trqYAxis, Convert.ToInt32(spinEdit1.Value) * 10, rpm));
                 //requestedairmass
                 if (requestedQuantity > Nmlimit)
                 {
@@ -410,16 +547,16 @@ namespace VAGSuite
                 if (trqXAxis.Length == 1)
                 {
                     // 2d map
-                    IQlimit = Convert.ToInt32(GetInterpolatedTableValue(trqLimitMap, trqXAxis, trqYAxis, rpm, Convert.ToInt32(spinEdit1.EditValue) * 10));
+                    IQlimit = Convert.ToInt32(GetInterpolatedTableValue(trqLimitMap, trqXAxis, trqYAxis, rpm, Convert.ToInt32(spinEdit1.Value) * 10));
                 }
                 else
                 {
-                    IQlimit = Convert.ToInt32(GetInterpolatedTableValue(trqLimitMap, trqXAxis, trqYAxis, Convert.ToInt32(spinEdit1.EditValue) * 10, rpm));
+                    IQlimit = Convert.ToInt32(GetInterpolatedTableValue(trqLimitMap, trqXAxis, trqYAxis, Convert.ToInt32(spinEdit1.Value) * 10, rpm));
                 }
                 //requestedairmass
                 if (requestedQuantity > IQlimit)
                 {
-//                    Console.WriteLine("IQ is limited from " + requestedQuantity.ToString() + " to " + IQlimit.ToString() + " at " + rpm.ToString() + " rpm");
+                    //                    Console.WriteLine("IQ is limited from " + requestedQuantity.ToString() + " to " + IQlimit.ToString() + " at " + rpm.ToString() + " rpm");
                     requestedQuantity = IQlimit;
 
                     limiterType = limitType.TorqueLimiterEngine;
@@ -493,13 +630,13 @@ namespace VAGSuite
 
         private int CheckAgainstTurboSpeedLimiter(SymbolCollection symbols, string filename, int rpm, int requestedairmass, ref limitType AirmassLimiter)
         {
-         
+
             int cols = GetSymbolLength(symbols, "LimEngCal.p_AirSP") / 2;
             int[] turbospeed = readIntdatafromfile(filename, (int)GetSymbolAddress(symbols, "LimEngCal.TurboSpeedTab"), GetSymbolLength(symbols, "LimEngCal.TurboSpeedTab"));
             int[] xaxis = new int[1];
             xaxis.SetValue(0, 0);
             int[] yaxis = readIntdatafromfile(filename, (int)GetSymbolAddress(symbols, "LimEngCal.p_AirSP"), GetSymbolLength(symbols, "LimEngCal.p_AirSP"));
-            int ambientpressure = /*1000*/ Convert.ToInt32(spinEdit1.EditValue) * 10;
+            int ambientpressure = /*1000*/ Convert.ToInt32(spinEdit1.Value) * 10;
             int airmasslimit = Convert.ToInt32(GetInterpolatedTableValue(turbospeed, xaxis, yaxis, /*rpm*/ ambientpressure, 0));
             if (airmasslimit < requestedairmass)
             {
@@ -757,7 +894,7 @@ namespace VAGSuite
 
 
         }
-      
+
 
         /*private int AirmassToTorqueLbft(int IQ, int rpm)
         {
@@ -769,7 +906,7 @@ namespace VAGSuite
             return Convert.ToInt32(tq);
         }*/
 
-        
+
 
         private void CastStartViewerEvent(string mapname)
         {
@@ -778,9 +915,9 @@ namespace VAGSuite
                 onStartTableViewer(this, new StartTableViewerEventArgs(mapname));
             }
         }
-        
-        int powerSeries = -1;
-        int torqueSeries = -1;
+
+        // int powerSeries = -1;
+        // int torqueSeries = -1;
 
         private string MaximizeFileLength(string filename)
         {
@@ -791,93 +928,114 @@ namespace VAGSuite
 
 
 
-        
+
 
         private void LoadGraphWithDetails()
         {
             if (gridControl1.DataSource != null)
             {
                 DataTable dt = (DataTable)gridControl1.DataSource;
-                // get only the WOT cells, the last 16 integers
-                // and the columns which hold the rpm stages
-                chartControl1.Series.Clear();
+                GraphPane myPane = chartControl1.GraphPane;
+                myPane.CurveList.Clear();
+                
                 string powerLabel = "Power (bhp)";
                 if (checkEdit5.Checked) powerLabel = "Power (kW)";
                 string torqueLabel = "Torque (Nm)";
                 if (checkEdit6.Checked) torqueLabel = "Torque (lbft)";
 
-                string injectorDCLabel = "Injector DC";
-                string targetLambdaLabel = "Target lambda";
+                myPane.YAxis.Title.Text = torqueLabel;
+                myPane.Y2Axis.Title.Text = powerLabel;
 
-                powerSeries = chartControl1.Series.Add(powerLabel, DevExpress.XtraCharts.ViewType.Spline);
-                torqueSeries = chartControl1.Series.Add(torqueLabel, DevExpress.XtraCharts.ViewType.Spline);
-                // set line colors
-                chartControl1.Series[powerSeries].Label.Border.Visible = false;
-                chartControl1.Series[torqueSeries].Label.Border.Visible = false;
-                chartControl1.Series[powerSeries].Label.Shadow.Visible = true;
-                chartControl1.Series[torqueSeries].Label.Shadow.Visible = true;
-
-
-                chartControl1.Series[powerSeries].View.Color = Color.Red;
-                chartControl1.Series[torqueSeries].View.Color = Color.Blue;
-                chartControl1.Series[powerSeries].ArgumentScaleType = ScaleType.Qualitative;
-                chartControl1.Series[powerSeries].ValueScaleType = ScaleType.Numerical;
-                chartControl1.Series[torqueSeries].ArgumentScaleType = ScaleType.Qualitative;
-                chartControl1.Series[torqueSeries].ValueScaleType = ScaleType.Numerical;
-
-                SplineSeriesView sv = (SplineSeriesView)chartControl1.Series[powerSeries].View;
-                sv.LineMarkerOptions.Visible = false;
-                sv = (SplineSeriesView)chartControl1.Series[torqueSeries].View;
-                sv.LineMarkerOptions.Visible = false;
+                PointPairList powerList = new PointPairList();
+                PointPairList torqueList = new PointPairList();
 
                 for (int i = 0; i < dt.Rows[0].ItemArray.Length; i++)
                 {
                     double o = Convert.ToDouble(dt.Rows[0].ItemArray.GetValue(i));
-                    // convert to hp
                     int rpm = Convert.ToInt32(y_axisvalues.GetValue(i));
                     int torque = Tools.Instance.IQToTorque(Convert.ToInt32(o), rpm, m_numberCylinders);
                     if (_ECUType.Contains("EDC16"))
                     {
                         torque = Convert.ToInt32(o);
-                        torque *= 10; // correction to keep the code identical from here
+                        torque *= 10;
                         double temptorque = torque * Tools.Instance.GetCorrectionFactorForRpm(rpm, m_numberCylinders);
                         torque = Convert.ToInt32(temptorque);
                     }
                     int horsepower = Tools.Instance.TorqueToPower(torque, rpm);
 
                     if (checkEdit5.Checked) horsepower = Tools.Instance.TorqueToPowerkW(torque, rpm);
-                    if (checkEdit6.Checked) torque = Tools.Instance.IQToTorque(Convert.ToInt32(o), rpm, m_numberCylinders);//AirmassToTorqueLbft(Convert.ToInt32(o), rpm);
+                    if (checkEdit6.Checked) torque = Tools.Instance.IQToTorque(Convert.ToInt32(o), rpm, m_numberCylinders);
 
                     horsepower /= 100;
                     torque /= 100;
 
-                    double[] dvals = new double[1];
-                    dvals.SetValue(Convert.ToDouble(horsepower), 0);
-                    chartControl1.Series[powerSeries].Points.Add(new SeriesPoint(Convert.ToDouble(rpm), dvals));
-
-                    double[] dvalstorq = new double[1];
-                    dvalstorq.SetValue(Convert.ToDouble(torque), 0);
-                    chartControl1.Series[torqueSeries].Points.Add(new SeriesPoint(Convert.ToDouble(rpm), dvalstorq));
-
-
+                    powerList.Add(rpm, horsepower);
+                    torqueList.Add(rpm, torque);
                 }
 
+                // Modernized gradient stops from Chart2DComponent
+                Color[] gradientStops = new Color[] {
+                    ColorTranslator.FromHtml("#5B8FF9"),
+                    ColorTranslator.FromHtml("#61DDAA"),
+                    ColorTranslator.FromHtml("#91CC75"),
+                    ColorTranslator.FromHtml("#FAC858"),
+                    ColorTranslator.FromHtml("#FC8452"),
+                    ColorTranslator.FromHtml("#EE6666")
+                };
 
+                // Distinct colors for curves
+                Color torqueColor = Color.FromArgb(255, 117, 50); // Orange-Red
+                Color powerColor = Color.FromArgb(50, 197, 255);  // Cyan-Blue
+
+                LineItem powerCurve = myPane.AddCurve(powerLabel, powerList, powerColor, SymbolType.Circle);
+                LineItem torqueCurve = myPane.AddCurve(torqueLabel, torqueList, torqueColor, SymbolType.Circle);
+
+                powerCurve.IsY2Axis = true;
+
+                // Match Axis colors to curves
+                myPane.YAxis.Title.FontSpec.FontColor = torqueColor;
+                myPane.YAxis.Scale.FontSpec.FontColor = torqueColor;
+                myPane.Y2Axis.Title.FontSpec.FontColor = powerColor;
+                myPane.Y2Axis.Scale.FontSpec.FontColor = powerColor;
+
+                // Apply modern styling from Chart2DComponent
+                powerCurve.Line.IsSmooth = true;
+                powerCurve.Line.SmoothTension = 0.5f;
+                powerCurve.Line.Width = 2.5f;
+                powerCurve.Symbol.Fill = new Fill(powerColor, Color.White, 45.0f);
+                powerCurve.Symbol.Size = 8.0f;
+                powerCurve.Symbol.Border.Color = chartControl1.BackColor;
+                powerCurve.Symbol.Border.Width = 1.0f;
+
+                torqueCurve.Line.IsSmooth = true;
+                torqueCurve.Line.SmoothTension = 0.5f;
+                torqueCurve.Line.Width = 2.5f;
+                torqueCurve.Symbol.Fill = new Fill(torqueColor, Color.White, 45.0f);
+                torqueCurve.Symbol.Size = 8.0f;
+                torqueCurve.Symbol.Border.Color = chartControl1.BackColor;
+                torqueCurve.Symbol.Border.Width = 1.0f;
+                
+                chartControl1.AxisChange();
+                chartControl1.Invalidate();
             }
-
         }
 
-        
+
         private void UpdateGraphVisibility()
         {
-            if (powerSeries >= 0) chartControl1.Series[powerSeries].Visible = checkEdit8.Checked;
-            if (torqueSeries >= 0) chartControl1.Series[torqueSeries].Visible = checkEdit9.Checked;
+            // ZedGraph visibility update
+            if (chartControl1.GraphPane.CurveList.Count >= 2)
+            {
+                chartControl1.GraphPane.CurveList[0].IsVisible = checkEdit8.Checked;
+                chartControl1.GraphPane.CurveList[1].IsVisible = checkEdit9.Checked;
+                chartControl1.Invalidate();
+            }
         }
         string m_current_softwareversion = string.Empty;
         string m_current_comparefilename = string.Empty;
         SymbolCollection Compare_symbol_collection = new SymbolCollection();
 
-        
+
 
 
         private void simpleButton3_Click(object sender, EventArgs e)
@@ -900,9 +1058,9 @@ namespace VAGSuite
                 {
                     Console.WriteLine(E2.Message);
                 }
-                
+
                 // show the dynograph
-                xtraTabControl1.SelectedTabPage = xtraTabPage2;
+                xtraTabControl1.SelectedPage = xtraTabPage2;
                 LoadGraphWithDetails(); // initial values from original bin
             }
         }
@@ -915,6 +1073,34 @@ namespace VAGSuite
         private void simpleButton1_Click(object sender, EventArgs e)
         {
             CastCloseEvent();
+            
+            // Safer Fallback:
+            // 1. Check if we are in a KryptonPage (Navigator)
+            Control parent = this.Parent;
+            while (parent != null)
+            {
+                if (parent is ComponentFactory.Krypton.Navigator.KryptonPage page)
+                {
+                    // Find the navigator that owns this page
+                    Control navCandidate = page.Parent;
+                    while (navCandidate != null)
+                    {
+                        if (navCandidate is ComponentFactory.Krypton.Navigator.KryptonNavigator navigator)
+                        {
+                            navigator.Pages.Remove(page);
+                            return;
+                        }
+                        navCandidate = navCandidate.Parent;
+                    }
+                }
+                parent = parent.Parent;
+            }
+
+            // 2. If not in a navigator, just remove from parent controls
+            if (this.Parent != null)
+            {
+                this.Parent.Controls.Remove(this);
+            }
         }
 
         public delegate void ViewerClose(object sender, EventArgs e);
@@ -955,8 +1141,8 @@ namespace VAGSuite
 
         private void comboBoxEdit2_SelectedIndexChanged(object sender, EventArgs e)
         {
-            gridControl1.Refresh();
-            if (xtraTabControl1.SelectedTabPage.Name == xtraTabPage2.Name)
+            gridControl1.Invalidate();
+            if (xtraTabControl1.SelectedPage.Name == xtraTabPage2.Name)
             {
                 LoadGraphWithDetails();
             }
@@ -977,11 +1163,11 @@ namespace VAGSuite
             // refresh
             //Calculate();
             gridControl1.Refresh();
-            if (xtraTabControl1.SelectedTabPage.Name == xtraTabPage2.Name)
+            if (xtraTabControl1.SelectedPage.Name == xtraTabPage2.Name)
             {
                 LoadGraphWithDetails();
             }
-            
+
         }
 
         private void checkEdit6_CheckedChanged(object sender, EventArgs e)
@@ -989,11 +1175,11 @@ namespace VAGSuite
             // refresh
             //Calculate();
             gridControl1.Refresh();
-            if (xtraTabControl1.SelectedTabPage.Name == xtraTabPage2.Name)
+            if (xtraTabControl1.SelectedPage.Name == xtraTabPage2.Name)
             {
                 LoadGraphWithDetails();
             }
-           
+
         }
 
         private void labelControl8_DoubleClick(object sender, EventArgs e)
@@ -1029,7 +1215,7 @@ namespace VAGSuite
 
         private void labelControl12_DoubleClick(object sender, EventArgs e)
         {
-            
+
 
 
         }
@@ -1045,211 +1231,116 @@ namespace VAGSuite
             CastStartViewerEvent("TorqueCal.M_OverBoostTab");
         }
 
-        private void xtraTabControl1_SelectedPageChanged(object sender, DevExpress.XtraTab.TabPageChangedEventArgs e)
+        private void xtraTabControl1_SelectedPageChanged(object sender, EventArgs e)
         {
-            if (xtraTabControl1.SelectedTabPage.Name == xtraTabPage1.Name)
+            if (xtraTabControl1.SelectedPage.Name == xtraTabPage1.Name)
             {
                 // in table view
+                gridControl1.Invalidate();
             }
-            else if (xtraTabControl1.SelectedTabPage.Name == xtraTabPage2.Name)
+            else if (xtraTabControl1.SelectedPage.Name == xtraTabPage2.Name)
             {
                 // in graph view
                 LoadGraphWithDetails();
             }
         }
 
-        private void gridView1_CustomDrawCell(object sender, DevExpress.XtraGrid.Views.Base.RowCellCustomDrawEventArgs e)
+        private void gridControl1_CellPainting(object sender, DataGridViewCellPaintingEventArgs e)
         {
-            try
+            // Optimization: Only handle the top-left header cell if it's actually visible and needs painting
+            if (e.RowIndex == -1 && e.ColumnIndex == -1 && e.CellBounds.Width > 0)
             {
-                if (e.CellValue != null)
+                var theme = VAGSuite.Theming.VAGEDCThemeManager.Instance.CurrentTheme;
+                
+                // Clear background with theme color
+                using (var backBrush = new SolidBrush(theme.GridHeaderBackground))
                 {
-                    if (e.CellValue != DBNull.Value)
-                    {
-                        int b = 0;
-                        int cellvalue = 0;
-                        //if (m_isHexMode)
-                        b = Convert.ToInt32(e.CellValue.ToString());
-                        cellvalue = b;
-                        b *= 255;
-                        if (m_MaxValueInTable != 0)
-                        {
-                            b /= m_MaxValueInTable;
-                        }
-                        int red = 128;
-                        int green = 128;
-                        int blue = 128;
-                        Color c = Color.White;
-                        red = b;
-                        if (red < 0) red = 0;
-                        if (red > 255) red = 255;
-                        if (b > 255) b = 255;
-                        blue = 0;
-                        green = 255 - red;
-                        c = Color.FromArgb(red, green, blue);
-                        SolidBrush sb = new SolidBrush(c);
-                        e.Graphics.FillRectangle(sb, e.Bounds);
+                    e.Graphics.FillRectangle(backBrush, e.CellBounds);
+                }
+                
+                using (Pen p = new Pen(theme.GridBorder, 1))
+                {
+                    // Draw diagonal line
+                    e.Graphics.DrawLine(p, e.CellBounds.Left, e.CellBounds.Top, e.CellBounds.Right - 1, e.CellBounds.Bottom - 1);
+                    // Draw border lines to match ADGV look
+                    e.Graphics.DrawLine(p, e.CellBounds.Left, e.CellBounds.Bottom - 1, e.CellBounds.Right, e.CellBounds.Bottom - 1);
+                    e.Graphics.DrawLine(p, e.CellBounds.Right - 1, e.CellBounds.Top, e.CellBounds.Right - 1, e.CellBounds.Bottom);
+                }
+                
+                Font f = gridControl1.ColumnHeadersDefaultCellStyle.Font ?? this.Font;
+                Color foreColor = theme.GridHeaderText;
 
-                        // check limiter type
-                        //limitermap
-                        int row = rows - (e.RowHandle + 1);
-                        limitType curLimit = (limitType)limitermap.GetValue((row * columns) + e.Column.AbsoluteIndex);
-                        Point[] pnts = new Point[4];
-                        pnts.SetValue(new Point(e.Bounds.X + e.Bounds.Width, e.Bounds.Y), 0);
-                        pnts.SetValue(new Point(e.Bounds.X + e.Bounds.Width - (e.Bounds.Height / 2), e.Bounds.Y), 1);
-                        pnts.SetValue(new Point(e.Bounds.X + e.Bounds.Width, e.Bounds.Y + (e.Bounds.Height / 2)), 2);
-                        pnts.SetValue(new Point(e.Bounds.X + e.Bounds.Width, e.Bounds.Y), 3);
-                        if (curLimit == limitType.AirmassLimiter)
-                        {
-                            e.Graphics.FillPolygon(Brushes.Blue, pnts, System.Drawing.Drawing2D.FillMode.Winding);
-                        }
-                        else if (curLimit == limitType.TorqueLimiterEngine)
-                        {
-                            e.Graphics.FillPolygon(Brushes.Yellow, pnts, System.Drawing.Drawing2D.FillMode.Winding);
-                        }
-                        else if (curLimit == limitType.TurboSpeedLimiter)
-                        {
-                            e.Graphics.FillPolygon(Brushes.Black, pnts, System.Drawing.Drawing2D.FillMode.Winding);
-                        }
-                        else if (curLimit == limitType.TorqueLimiterGear)
-                        {
-                            e.Graphics.FillPolygon(Brushes.SaddleBrown, pnts, System.Drawing.Drawing2D.FillMode.Winding);
-                        }
-                        else if (curLimit == limitType.FuelCutLimiter)
-                        {
-                            e.Graphics.FillPolygon(Brushes.DarkGray, pnts, System.Drawing.Drawing2D.FillMode.Winding);
-                        }
-                        if (comboBoxEdit2.SelectedIndex == 1)
-                        {
-                            // convert airmass to torque
-                            if (_ECUType.Contains("EDC16"))
-                            {
-                                int rpm = Convert.ToInt32(y_axisvalues.GetValue(e.Column.AbsoluteIndex));
-                                int torque = Convert.ToInt32(e.CellValue);
-                                torque /= 10;
-                                e.DisplayText = torque.ToString();
-                            }
-                            else
-                            {
-                                int rpm = Convert.ToInt32(y_axisvalues.GetValue(e.Column.AbsoluteIndex));
-                                int torque = Tools.Instance.IQToTorque(Convert.ToInt32(e.CellValue), rpm, m_numberCylinders);
-                                if (checkEdit6.Checked)
-                                {
-                                    torque = Tools.Instance.IQToTorque(Convert.ToInt32(e.CellValue), rpm, m_numberCylinders);// AirmassToTorqueLbft(Convert.ToInt32(e.CellValue), rpm);
-                                }
-                                torque /= 100;
-                                e.DisplayText = torque.ToString();
-                            }
-                        }
-                        else if (comboBoxEdit2.SelectedIndex == 2)
-                        {
-                            if (_ECUType.Contains("EDC16"))
-                            {
-                                int rpm = Convert.ToInt32(y_axisvalues.GetValue(e.Column.AbsoluteIndex));
-                                int torque = Convert.ToInt32(e.CellValue);
-                                torque /= 10;
-                                double temptorque = torque * Tools.Instance.GetCorrectionFactorForRpm(rpm, m_numberCylinders);
-                                torque = Convert.ToInt32(temptorque);
-                                int horsepower = Tools.Instance.TorqueToPower(torque, rpm);
-                                if (checkEdit5.Checked)
-                                {
-                                    horsepower = Tools.Instance.TorqueToPowerkW(torque, rpm);
-                                }
-                                e.DisplayText = horsepower.ToString();
-                            }
-                            else
-                            {
-                                //convert airmass to horsepower
-                                int rpm = Convert.ToInt32(y_axisvalues.GetValue(e.Column.AbsoluteIndex));
-                                int torque = Tools.Instance.IQToTorque(Convert.ToInt32(e.CellValue), rpm, m_numberCylinders);
-                                int horsepower = Tools.Instance.TorqueToPower(torque, rpm);
-                                if (checkEdit5.Checked)
-                                {
-                                    horsepower = Tools.Instance.TorqueToPowerkW(torque, rpm);
-                                }
-                                horsepower /= 100;
-                                e.DisplayText = horsepower.ToString();
-                            }
-                        }
-                        else
-                        {
-                            if (_ECUType.Contains("EDC16"))
-                            {
-                                // should display IQ in stead of torque
-                                int rpm = Convert.ToInt32(y_axisvalues.GetValue(e.Column.AbsoluteIndex));
-                                int torque = Convert.ToInt32(e.CellValue);
-                                torque /= 10;
-                                e.DisplayText = Tools.Instance.TorqueToIQ(torque, rpm, m_numberCylinders).ToString();
-                            }
-                            else
-                            {
-                                int airmass = Convert.ToInt32(e.CellValue);
-                                airmass /= 100;
-                                e.DisplayText = airmass.ToString();
-                            }
-                        }
+                using (Brush b = new SolidBrush(foreColor))
+                {
+                    // Use smaller font for the corner to avoid overlap
+                    using (Font smallFont = new Font(f.FontFamily, f.Size * 0.75f, f.Style))
+                    {
+                        // Top-right: RPM (Columns)
+                        StringFormat sfRPM = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Near };
+                        // Bottom-left: Pedal % (Rows)
+                        StringFormat sfPedal = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Far };
+                        
+                        // Add small padding
+                        RectangleF rect = e.CellBounds;
+                        rect.Inflate(-2, -2);
+
+                        e.Graphics.DrawString("RPM", smallFont, b, rect, sfRPM);
+                        e.Graphics.DrawString("Pedal %", smallFont, b, rect, sfPedal);
                     }
                 }
+                
+                e.Handled = true;
             }
-            catch (Exception E)
+            else if (e.RowIndex >= 0 && e.ColumnIndex >= 0)
             {
-                Console.WriteLine(E.Message);
-            }
-        }
-
-        private void gridView1_CustomDrawRowIndicator(object sender, DevExpress.XtraGrid.Views.Grid.RowIndicatorCustomDrawEventArgs e)
-        {
-            if (e.RowHandle >= 0)
-            {
-
-                //  e.Painter.DrawCaption(new DevExpress.Utils.Drawing.ObjectInfoArgs(new DevExpress.Utils.Drawing.GraphicsCache(e.Graphics)), "As waarde", this.Font, Brushes.MidnightBlue, e.Bounds, null);
-                // e.Cache.DrawString("As waarde", this.Font, Brushes.MidnightBlue, e.Bounds, new StringFormat());
-                try
+                // Optimization: Only custom paint if limited, otherwise let default paint handle it
+                // This reduces redrawing artifacts during resize
+                if (limitermap != null)
                 {
-                    if (x_axisvalues.Length > 0)
+                    int r = rows - 1 - e.RowIndex;
+                    int index = (e.ColumnIndex * rows) + r;
+                    if (index >= 0 && index < limitermap.Length)
                     {
-                        if (x_axisvalues.Length > e.RowHandle)
+                        limitType limiter = (limitType)limitermap.GetValue(index);
+                        if (limiter != limitType.None)
                         {
-                            int value = (int)x_axisvalues.GetValue((x_axisvalues.Length - 1) - e.RowHandle);
-                            value /= 10;
-                            string yvalue = value.ToString();
-                            /*if (!m_isUpsideDown)
+                            e.PaintBackground(e.CellBounds, true);
+                            using (var b = new SolidBrush(Color.FromArgb(80, 200, 100, 100)))
                             {
-                                // dan andere waarde nemen
-                                yvalue = y_axisvalues.GetValue(e.RowHandle).ToString();
+                                e.Graphics.FillRectangle(b, e.CellBounds);
                             }
-                            if (m_y_axis_name == "MAP")
-                            {
-                                if (m_viewtype == ViewType.Easy3Bar || m_viewtype == ViewType.Decimal3Bar)
-                                {
-                                    int tempval = Convert.ToInt32(y_axisvalues.GetValue((y_axisvalues.Length - 1) - e.RowHandle));
-                                    if (!m_isUpsideDown)
-                                    {
-                                        tempval = Convert.ToInt32(y_axisvalues.GetValue(e.RowHandle));
-                                    }
-                                    tempval *= 120;
-                                    tempval /= 100;
-                                    yvalue = tempval.ToString();
-                                }
-                            }*/
-
-                            Rectangle r = new Rectangle(e.Bounds.X + 1, e.Bounds.Y + 1, e.Bounds.Width - 2, e.Bounds.Height - 2);
-                            e.Graphics.DrawRectangle(Pens.LightSteelBlue, r);
-                            System.Drawing.Drawing2D.LinearGradientBrush gb = new System.Drawing.Drawing2D.LinearGradientBrush(e.Bounds, e.Appearance.BackColor2, e.Appearance.BackColor2, System.Drawing.Drawing2D.LinearGradientMode.Horizontal);
-                            e.Graphics.FillRectangle(gb, e.Bounds);
-                            e.Graphics.DrawString(yvalue, this.Font, Brushes.MidnightBlue, new PointF(e.Bounds.X + 4, e.Bounds.Y + 1 + (e.Bounds.Height - 12) / 2));
+                            e.PaintContent(e.CellBounds);
                             e.Handled = true;
                         }
                     }
                 }
-                catch (Exception E)
+            }
+        }
+
+        private void gridControl1_CellFormatting(object sender, DataGridViewCellFormattingEventArgs e)
+        {
+            if (e.RowIndex >= 0 && e.ColumnIndex >= 0 && limitermap != null)
+            {
+                // index = (colcount * rows) + rowcount
+                // Adjusted for inverted row order (r = rows - 1 - e.RowIndex)
+                int r = rows - 1 - e.RowIndex;
+                int index = (e.ColumnIndex * rows) + r;
+                if (index >= 0 && index < limitermap.Length)
                 {
-                    Console.WriteLine(E.Message);
+                    limitType limiter = (limitType)limitermap.GetValue(index);
+                    if (limiter != limitType.None)
+                    {
+                        e.CellStyle.BackColor = Color.FromArgb(80, 200, 100, 100); // Reddish for limited
+                        e.CellStyle.ForeColor = Color.White;
+                        
+                        DataGridViewCell cell = gridControl1[e.ColumnIndex, e.RowIndex];
+                        cell.ToolTipText = "Limited by: " + limiter.ToString();
+                    }
                 }
             }
         }
 
-       
+
         private void checkEdit8_CheckedChanged(object sender, EventArgs e)
         {
             UpdateGraphVisibility();
@@ -1257,14 +1348,7 @@ namespace VAGSuite
 
         private void contextMenuStrip1_Opening(object sender, CancelEventArgs e)
         {
-            if (chartControl1.IsPrintingAvailable)
-            {
-                printToolStripMenuItem.Enabled = true;
-            }
-            else
-            {
-                printToolStripMenuItem.Enabled = false;
-            }
+            printToolStripMenuItem.Enabled = true;
         }
 
         private void saveAsToolStripMenuItem_Click(object sender, EventArgs e)
@@ -1274,19 +1358,13 @@ namespace VAGSuite
             sfd.Filter = "JPEG images|*.jpg";
             if (sfd.ShowDialog() == DialogResult.OK)
             {
-                chartControl1.ExportToImage(sfd.FileName, System.Drawing.Imaging.ImageFormat.Jpeg);
+                chartControl1.GetImage().Save(sfd.FileName, System.Drawing.Imaging.ImageFormat.Jpeg);
             }
         }
 
         private void printToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            // print graph
-            // set paper to landscape
-            chartControl1.OptionsPrint.SizeMode = DevExpress.XtraCharts.Printing.PrintSizeMode.Zoom;
-            //DevExpress.XtraPrinting.PrintingSystem ps = new DevExpress.XtraPrinting.PrintingSystem();
-            //ps.PageSettings.Landscape = true;
-
-            chartControl1.ShowPrintPreview();
+            chartControl1.DoPrint();
         }
 
         private void labelControl14_Click(object sender, EventArgs e)

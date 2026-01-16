@@ -3,13 +3,15 @@ using System.Drawing;
 using System.Collections;
 using System.ComponentModel;
 using System.Windows.Forms;
+using ComponentFactory.Krypton.Toolkit;
+using VAGSuite.Theming;
 
 namespace VAGSuite
 {
 	/// <summary>
 	/// Summary description for FormGoTo.
 	/// </summary>
-    public class FormGoTo : DevExpress.XtraEditors.XtraForm
+    public class FormGoTo : KryptonForm
 	{
         private System.Windows.Forms.Label label1;
         private Button btnCancel;
@@ -28,7 +30,26 @@ namespace VAGSuite
 			// Required for Windows Form Designer support
 			//
 			InitializeComponent();
+			ApplyThemeToForm();
+		}
 
+		private void ApplyThemeToForm()
+		{
+			var theme = VAGEDCThemeManager.Instance.CurrentTheme;
+			
+			// Apply VAGEDC Dark skin colors to non-Krypton controls
+			label2.ForeColor = VAGEDCColorPalette.Primary500; // VAGEDC Dark Blue #007ACC
+			label1.ForeColor = theme.TextPrimary;
+			
+			// Apply to buttons
+			btnOK.BackColor = theme.ControlBackground;
+			btnOK.ForeColor = theme.TextPrimary;
+			btnCancel.BackColor = theme.ControlBackground;
+			btnCancel.ForeColor = theme.TextPrimary;
+			
+			// Apply to numeric updown
+			nup.BackColor = theme.ControlBackground;
+			nup.ForeColor = theme.TextPrimary;
 		}
 
 		/// <summary>
@@ -133,8 +154,6 @@ namespace VAGSuite
             // 
             // FormGoTo
             // 
-            this.Appearance.Font = new System.Drawing.Font("Tahoma", 8.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
-            this.Appearance.Options.UseFont = true;
             this.AutoScaleBaseSize = new System.Drawing.Size(5, 14);
             this.ClientSize = new System.Drawing.Size(248, 94);
             this.Controls.Add(this.groupBox1);

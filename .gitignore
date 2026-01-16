@@ -15,6 +15,7 @@ local.properties
 .classpath
 .settings/
 .loadpath
+.vscode
 
 # External tool builders
 .externalToolBuilders/
@@ -65,7 +66,14 @@ Libs/
 *.dotCover
 
 ## TODO: If you have NuGet Package Restore enabled, uncomment this
-#packages/
+packages/
+packages.config
+*.nupkg
+nuget.exe
+
+# Test Infrastructure (do NOT ignore - these are part of the project)
+Tests/Tests.csproj
+Tests/packages.config
 
 # Visual C++ cache files
 ipch/
@@ -108,6 +116,7 @@ stylecop.*
 ~$*
 *.dbmdl
 Generated_Code #added for RIA/Silverlight projects
+NUnit.2.6.4
 
 # Backup & report files from converting an old project file to a newer
 # Visual Studio version. Backup files are not needed, because we have git ;-)
@@ -163,3 +172,25 @@ pip-log.txt
 
 # Mac crap
 .DS_Store
+
+#################
+## Build Scripts
+#################
+
+# PowerShell supporting scripts
+build.ps1
+build - copy.ps1
+clean.ps1
+copy_missing_dependencies.ps1
+rebuild.ps1
+
+# Batch files and other scripts
+test_compile.bat
+msiupdater.cs
+
+#################
+## Documentation & Notes
+#################
+
+# Refactoring documentation
+temp_docs

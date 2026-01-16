@@ -5,89 +5,40 @@ using System.Drawing;
 using System.Data;
 using System.Text;
 using System.Windows.Forms;
-using DevExpress.XtraEditors;
-using DevExpress.XtraCharts;
+using ComponentFactory.Krypton.Toolkit;
+using ComponentFactory.Krypton.Navigator;
+using Zuby.ADGV;
 using System.Runtime.InteropServices;
-using Nevron.Chart;
-using Nevron.GraphicsCore;
-using Nevron.Chart.WinForm;
-using DevExpress.XtraGrid.Views.Grid.ViewInfo;
-using DevExpress.XtraBars.Docking;
 using System.IO;
 using System.Globalization;
+using VAGSuite.MapViewerEventArgs;
+using VAGSuite.Models;
+using VAGSuite.Services;
+using VAGSuite.Components;
+using VAGSuite.Theming;
 
 namespace VAGSuite
 {
-    public enum ViewType : int
+    public partial class MapViewerEx : System.Windows.Forms.UserControl //IMapViewer
     {
-        Hexadecimal = 0,
-        Decimal,
-        Easy,
-        ASCII
-    }
-
-    public enum ViewSize : int
-    {
-        NormalView = 0,
-        SmallView,
-        ExtraSmallView
-    }
-    public enum XDFCategories : int
-    {
-        Undocumented = 0,
-        Fuel,
-        Ignition,
-        Boost_control,
-        Idle,
-        Correction,
-        Misc,
-        Sensor,
-        Runtime,
-        Diagnostics
-    }
-
-    public enum XDFSubCategory : int
-    {
-        None = 0,
-        Basic,
-        Advanced,
-        Undocumented,
-        Startup,
-        Enrichment,
-        Idle,
-        Axis,
-        Basic_manual,
-        Basic_automatic,
-        Advanced_manual,
-        Advanced_automatic,
-        Warmup,
-        Cranking,
-        Temperature_compensation,
-        Lambda_sensor,
-        Transient,
-        Airpump_control,
-        Temperature_calculation,
-        Limp_home,
-        Misfire
-    }
-
-    public enum XDFUnits : int
-    {
-        Seconds,
-        Milliseconds,
-        Minutes,
-        Degrees,
-        DegF,   // Deg F
-        DegC,   // Deg C
-        RPM,
-        MPH,
-        KMPH,
-        DC // %DC
-
-    }
-    public partial class MapViewerEx : DevExpress.XtraEditors.XtraUserControl //IMapViewer
-    {
-
+        // Phase 3 Services - Business Logic (initialized in constructor for backward compatibility)
+        private IMapRenderingService _mapRenderingService;
+        private IChartService _chartService;
+        private IClipboardService _clipboardService;
+        private ISmoothingService _smoothingService;
+        private IDataConversionService _dataConversionService;
+        private IMapOperationService _mapOperationService;
+        private IMapValidationService _mapValidationService;
+        private MapViewerController _controller;
+        
+        // Undo/Redo Service
+        private IUndoRedoService _undoRedoService;
+        private byte[] _preEditState; // Stores state before cell edit for efficient undo
+        
+        // Phase 5 Components - UI Component instances
+        private MapGridComponent _mapGridComponent;
+        private Chart3DComponent _chart3DComponent;
+        private Chart2DComponent _chart2DComponent;
 
         private bool m_isDifferenceViewer = false;
 
@@ -106,526 +57,22 @@ namespace VAGSuite
             }
         }
 
-        public class AxisEditorRequestedEventArgs : System.EventArgs
+        /// <summary>
+        /// When true, shows the difference between current values and original values
+        /// </summary>
+        private bool m_isDeltaMode = false;
+
+        public bool IsDeltaMode
         {
-            private string _mapname;
-
-            public string Mapname
+            get { return m_isDeltaMode; }
+            set
             {
-                get { return _mapname; }
-                set { _mapname = value; }
-            }
-
-            private string _filename;
-
-            public string Filename
-            {
-                get { return _filename; }
-                set { _filename = value; }
-            }
-
-            private AxisIdent _axisident;
-
-            public AxisIdent Axisident
-            {
-                get { return _axisident; }
-                set { _axisident = value; }
-            }
-
-            public AxisEditorRequestedEventArgs(AxisIdent ident, string mapname, string filename)
-            {
-                this._axisident = ident;
-                this._mapname = mapname;
-                this._filename = filename;
-            }
-        }
-
-        public class ViewTypeChangedEventArgs : System.EventArgs
-        {
-            private string _mapname;
-
-            public string Mapname
-            {
-                get { return _mapname; }
-                set { _mapname = value; }
-            }
-
-            private ViewType _view;
-
-            public ViewType View
-            {
-                get { return _view; }
-                set { _view = value; }
-            }
-
-
-            public ViewTypeChangedEventArgs(ViewType view, string mapname)
-            {
-                this._view = view;
-                this._mapname = mapname;
-            }
-        }
-
-        public class AxisLockEventArgs : System.EventArgs
-        {
-            private int _y_axis_max_value;
-            private string _mapname;
-            private string _filename;
-            private int _lock_mode;
-
-            public int AxisMaxValue
-            {
-                get
+                if (m_isDeltaMode != value)
                 {
-                    return _y_axis_max_value;
+                    m_isDeltaMode = value;
+                    // Invalidate grid to repaint with new delta mode
+                    gridControl1.Invalidate();
                 }
-            }
-
-            public int LockMode
-            {
-                get
-                {
-                    return _lock_mode;
-                }
-            }
-
-            public string SymbolName
-            {
-                get
-                {
-                    return _mapname;
-                }
-            }
-
-
-            public string Filename
-            {
-                get
-                {
-                    return _filename;
-                }
-            }
-
-            public AxisLockEventArgs(int max_value, int lockmode, string mapname, string filename)
-            {
-                this._y_axis_max_value = max_value;
-                this._lock_mode = lockmode;
-                this._mapname = mapname;
-                this._filename = filename;
-            }
-        }
-
-        public class SliderMoveEventArgs : System.EventArgs
-        {
-            private int _slider_position;
-            private string _mapname;
-            private string _filename;
-
-            public int SliderPosition
-            {
-                get
-                {
-                    return _slider_position;
-                }
-            }
-
-            public string SymbolName
-            {
-                get
-                {
-                    return _mapname;
-                }
-            }
-
-
-            public string Filename
-            {
-                get
-                {
-                    return _filename;
-                }
-            }
-
-            public SliderMoveEventArgs(int slider_position, string mapname, string filename)
-            {
-                this._slider_position = slider_position;
-                this._mapname = mapname;
-                this._filename = filename;
-            }
-        }
-
-        public class SplitterMovedEventArgs : System.EventArgs
-        {
-            private int _splitdistance;
-
-            public int Splitdistance
-            {
-                get { return _splitdistance; }
-                set { _splitdistance = value; }
-            }
-
-
-            private int _panel1height;
-
-            public int Panel1height
-            {
-                get { return _panel1height; }
-                set { _panel1height = value; }
-            }
-            private int _panel2height;
-
-            public int Panel2height
-            {
-                get { return _panel2height; }
-                set { _panel2height = value; }
-            }
-            private bool _panel1collapsed;
-
-            public bool Panel1collapsed
-            {
-                get { return _panel1collapsed; }
-                set { _panel1collapsed = value; }
-            }
-            private bool _panel2collapsed;
-
-            public bool Panel2collapsed
-            {
-                get { return _panel2collapsed; }
-                set { _panel2collapsed = value; }
-            }
-
-            private string _mapname;
-
-            public string Mapname
-            {
-                get { return _mapname; }
-                set { _mapname = value; }
-            }
-
-            public SplitterMovedEventArgs(int panel1height, int panel2height, int splitdistance, bool panel1collapsed, bool panel2collapsed, string mapname)
-            {
-                this._splitdistance = splitdistance;
-                this._panel1collapsed = panel1collapsed;
-                this._panel1height = panel1height;
-                this._panel2collapsed = panel2collapsed;
-                this._panel2height = panel2height;
-                this._mapname = mapname;
-            }
-        }
-
-        public class CellSelectionChangedEventArgs : System.EventArgs
-        {
-            private int _rowhandle;
-
-            public int Rowhandle
-            {
-                get { return _rowhandle; }
-                set { _rowhandle = value; }
-            }
-            private int _colindex;
-
-            public int Colindex
-            {
-                get { return _colindex; }
-                set { _colindex = value; }
-            }
-
-            private string _mapname;
-
-            public string Mapname
-            {
-                get { return _mapname; }
-                set { _mapname = value; }
-            }
-
-            public CellSelectionChangedEventArgs(int rowhandle, int colindex, string mapname)
-            {
-                this._rowhandle = rowhandle;
-                this._colindex = colindex;
-                this._mapname = mapname;
-            }
-
-        }
-
-        public enum AxisIdent : int
-        {
-            X_Axis = 0,
-            Y_Axis = 1,
-            Z_Axis = 2
-        }
-
-        public class ReadFromSRAMEventArgs : System.EventArgs
-        {
-            private string _mapname;
-
-            public string Mapname
-            {
-                get { return _mapname; }
-                set { _mapname = value; }
-            }
-
-            public ReadFromSRAMEventArgs(string mapname)
-            {
-                this._mapname = mapname;
-            }
-        }
-
-        public class WriteToSRAMEventArgs : System.EventArgs
-        {
-            private byte[] _data;
-
-            public byte[] Data
-            {
-                get { return _data; }
-                set { _data = value; }
-            }
-
-            private string _mapname;
-
-            public string Mapname
-            {
-                get { return _mapname; }
-                set { _mapname = value; }
-            }
-
-            public WriteToSRAMEventArgs(string mapname, byte[] data)
-            {
-                this._mapname = mapname;
-                this._data = data;
-            }
-        }
-
-        public class ReadSymbolEventArgs : System.EventArgs
-        {
-            private string _mapname;
-            private string _filename;
-
-            public string SymbolName
-            {
-                get
-                {
-                    return _mapname;
-                }
-            }
-
-
-            public string Filename
-            {
-                get
-                {
-                    return _filename;
-                }
-            }
-            public ReadSymbolEventArgs(string mapname, string filename)
-            {
-                this._mapname = mapname;
-                this._filename = filename;
-            }
-        }
-
-        public class SaveSymbolEventArgs : System.EventArgs
-        {
-            private int _address;
-            private int _length;
-            private byte[] _mapdata;
-            private string _mapname;
-            private string _filename;
-
-            public int SymbolAddress
-            {
-                get
-                {
-                    return _address;
-                }
-            }
-
-            public int SymbolLength
-            {
-                get
-                {
-                    return _length;
-                }
-            }
-            public byte[] SymbolDate
-            {
-                get
-                {
-                    return _mapdata;
-                }
-            }
-            public string SymbolName
-            {
-                get
-                {
-                    return _mapname;
-                }
-            }
-
-
-            public string Filename
-            {
-                get
-                {
-                    return _filename;
-                }
-            }
-            public SaveSymbolEventArgs(int address, int length, byte[] mapdata, string mapname, string filename)
-            {
-                this._address = address;
-                this._length = length;
-                this._mapdata = mapdata;
-                this._mapname = mapname;
-                this._filename = filename;
-            }
-        }
-
-        public class GraphSelectionChangedEventArgs : System.EventArgs
-        {
-            private string _mapname;
-
-            public string Mapname
-            {
-                get { return _mapname; }
-                set { _mapname = value; }
-            }
-
-            private int _tabpageindex;
-
-            public int Tabpageindex
-            {
-                get { return _tabpageindex; }
-                set { _tabpageindex = value; }
-            }
-
-
-            public GraphSelectionChangedEventArgs(int tabpageindex, string mapname)
-            {
-                this._tabpageindex = tabpageindex;
-                this._mapname = mapname;
-            }
-        }
-
-
-        public class SurfaceGraphViewChangedEventArgs : System.EventArgs
-        {
-            private string _mapname;
-
-            public string Mapname
-            {
-                get { return _mapname; }
-                set { _mapname = value; }
-            }
-
-            private int _pov_x;
-
-            public int Pov_x
-            {
-                get { return _pov_x; }
-                set { _pov_x = value; }
-            }
-            private int _pov_y;
-
-            public int Pov_y
-            {
-                get { return _pov_y; }
-                set { _pov_y = value; }
-            }
-            private int _pov_z;
-
-            public int Pov_z
-            {
-                get { return _pov_z; }
-                set { _pov_z = value; }
-            }
-            private int _pan_x;
-
-            public int Pan_x
-            {
-                get { return _pan_x; }
-                set { _pan_x = value; }
-            }
-            private int _pan_y;
-
-            public int Pan_y
-            {
-                get { return _pan_y; }
-                set { _pan_y = value; }
-            }
-            private double _pov_d;
-
-            public double Pov_d
-            {
-                get { return _pov_d; }
-                set { _pov_d = value; }
-            }
-
-            public SurfaceGraphViewChangedEventArgs(int povx, int povy, int povz, int panx, int pany, double povd, string mapname)
-            {
-                this._pan_x = panx;
-                this._pan_y = pany;
-                this._pov_d = povd;
-                this._pov_x = povx;
-                this._pov_y = povy;
-                this._pov_z = povz;
-                this._mapname = mapname;
-            }
-        }
-
-        public class SurfaceGraphViewChangedEventArgsEx : System.EventArgs
-        {
-            private string _mapname;
-
-            public string Mapname
-            {
-                get { return _mapname; }
-                set { _mapname = value; }
-            }
-
-            private float _depthx;
-
-            public float DepthX
-            {
-                get { return _depthx; }
-                set { _depthx = value; }
-            }
-            private float _depthy;
-
-            public float DepthY
-            {
-                get { return _depthy; }
-                set { _depthy = value; }
-            }
-            private float _zoom;
-
-            public float Zoom
-            {
-                get { return _zoom; }
-                set { _zoom = value; }
-            }
-            private float _rotation;
-
-            public float Rotation
-            {
-                get { return _rotation; }
-                set { _rotation = value; }
-            }
-            private float _elevation;
-
-            public float Elevation
-            {
-                get { return _elevation; }
-                set { _elevation = value; }
-            }
-
-
-            public SurfaceGraphViewChangedEventArgsEx(float depthx, float depthy, float zoom, float rotation, float elevation, string mapname)
-            {
-                this._depthx = depthx;
-                this._depthy = depthy;
-                this._zoom = zoom;
-                this._rotation = rotation;
-                this._elevation = elevation;
-                this._mapname = mapname;
             }
         }
 
@@ -738,19 +185,13 @@ namespace VAGSuite
             m_vs = vs; 
             if (vs == ViewSize.SmallView)
             {
-                gridView1.PaintStyleName = "UltraFlat";
-                gridView1.Appearance.Row.Font = new Font("Tahoma", 8);
                 this.Font = new Font("Tahoma", 8);
-                gridView1.Appearance.Row.TextOptions.VAlignment = DevExpress.Utils.VertAlignment.Center;
-                gridView1.Appearance.Row.TextOptions.HAlignment = DevExpress.Utils.HorzAlignment.Center;
+                gridControl1.DefaultCellStyle.Font = new Font("Tahoma", 8);
             }
             else if (vs == ViewSize.ExtraSmallView)
             {
-                gridView1.PaintStyleName = "UltraFlat";
-                gridView1.Appearance.Row.Font = new Font("Tahoma", 7);
                 this.Font = new Font("Tahoma", 7);
-                gridView1.Appearance.Row.TextOptions.VAlignment = DevExpress.Utils.VertAlignment.Center;
-                gridView1.Appearance.Row.TextOptions.HAlignment = DevExpress.Utils.HorzAlignment.Center;
+                gridControl1.DefaultCellStyle.Font = new Font("Tahoma", 7);
             }
         }
         
@@ -782,23 +223,25 @@ namespace VAGSuite
             set { afr_counter = value; }
         }
 
-        private void ShowHitInfo(GridHitInfo hi)
+        private void ShowHitInfo(DataGridView.HitTestInfo hi)
         {
-            if (hi.InRowCell)
+            if (hi.Type == DataGridViewHitTestType.Cell)
             {
-
+    
                 if (afr_counter != null)
                 {
                     // fetch correct counter
-                    int current_afrcounter = (int)afr_counter[(afr_counter.Length - ((hi.RowHandle + 1) * m_TableWidth)) + hi.Column.AbsoluteIndex];
+                    int current_afrcounter = (int)afr_counter[(afr_counter.Length - ((hi.RowIndex + 1) * m_TableWidth)) + hi.ColumnIndex];
                     // show number of measurements in balloon
                     string detailline = "# measurements: " + current_afrcounter.ToString();
-                    toolTipController1.ShowHint(detailline, "Information", Cursor.Position);
+                    // Show tooltip using the centralized TooltipService, anchored to gridControl1.
+                    // We convert the screen cursor position to the gridControl1 client coordinates.
+                    TooltipService.ShowForControl(gridControl1, gridControl1.PointToClient(Cursor.Position), "Information", detailline);
                 }
             }
             else
             {
-                toolTipController1.HideHint();
+                TooltipService.Hide();
             }
         }
 
@@ -812,7 +255,7 @@ namespace VAGSuite
         {
             set
             {
-                gridView1.OptionsView.ColumnAutoWidth = value;
+                gridControl1.AutoSizeColumnsMode = value ? DataGridViewAutoSizeColumnsMode.Fill : DataGridViewAutoSizeColumnsMode.None;
             }
         }
 
@@ -832,7 +275,6 @@ namespace VAGSuite
         }
 
         private string m_filename;
-        //private bool m_isHexMode = true;
         private bool m_isRedWhite = false;
         private int m_textheight = 12;
         private string m_xformatstringforhex = "X4";
@@ -851,7 +293,7 @@ namespace VAGSuite
                 _isCompareViewer = value;
                 if (_isCompareViewer)
                 {
-                    gridView1.OptionsBehavior.Editable = false; // don't let the user edit a compare viewer
+                    gridControl1.ReadOnly = true; // don't let the user edit a compare viewer
                     toolStripButton3.Enabled = false;
                     toolStripTextBox1.Enabled = false;
                     toolStripComboBox1.Enabled = false;
@@ -870,8 +312,8 @@ namespace VAGSuite
 
         public int SliderPosition
         {
-            get { return (int)trackBarControl1.EditValue; }
-            set { trackBarControl1.EditValue = value; }
+            get { return (int)trackBarControl1.Value; }
+            set { trackBarControl1.Value = value; }
         }
 
         public bool TableVisible
@@ -880,7 +322,17 @@ namespace VAGSuite
             set
             {
                 m_tableVisible = value;
-                splitContainer1.Panel1Collapsed = !m_tableVisible;
+                gridControl1.Visible = m_tableVisible;
+                if (m_tableVisible)
+                {
+                    mainLayout.RowStyles[0].Height = 50F;
+                    mainLayout.RowStyles[0].SizeType = SizeType.Percent;
+                }
+                else
+                {
+                    mainLayout.RowStyles[0].Height = 0F;
+                    mainLayout.RowStyles[0].SizeType = SizeType.Absolute;
+                }
             }
         }
 
@@ -905,20 +357,10 @@ namespace VAGSuite
         {
             get
             {
-                //_max_y_axis_value = ((XYDiagram)chartControl1.Diagram).AxisY.Range.MaxValueInternal;
                 return _max_y_axis_value;
             }
-            set { 
+            set {
                 _max_y_axis_value = value;
-                /*if (_max_y_axis_value > 0)
-                {
-                    ((XYDiagram)chartControl1.Diagram).AxisY.Range.MaxValueInternal = (_max_y_axis_value + correction_offset) * correction_factor;
-                }
-                else 
-                {
-                    // set to autoscale
-                    ((XYDiagram)chartControl1.Diagram).AxisY.Range.Auto = true;
-                }*/
             }
         }
 
@@ -978,11 +420,21 @@ namespace VAGSuite
         {
             get
             {
-                return !splitContainer1.Panel2Collapsed;
+                return graphPanel.Visible;
             }
             set
             {
-                splitContainer1.Panel2Collapsed = !value;
+                graphPanel.Visible = value;
+                if (value)
+                {
+                    mainLayout.RowStyles[1].Height = 50F;
+                    mainLayout.RowStyles[1].SizeType = SizeType.Percent;
+                }
+                else
+                {
+                    mainLayout.RowStyles[1].Height = 0F;
+                    mainLayout.RowStyles[1].SizeType = SizeType.Absolute;
+                }
             }
         }
         private void btnToggleOverlay_Click(object sender, EventArgs e)
@@ -997,68 +449,12 @@ namespace VAGSuite
         {
             try
             {
-                NChart chart = nChartControl1.Charts[0];
-                NMeshSurfaceSeries surface = null;
-                NMeshSurfaceSeries surface2 = null;
-                NMeshSurfaceSeries surface3 = null;
-                if (chart.Series.Count == 0)
+                // Use the refactored Chart3DComponent
+                if (_chart3DComponent != null)
                 {
-                    surface = (NMeshSurfaceSeries)chart.Series.Add(SeriesType.MeshSurface);
+                    _chart3DComponent.LoadData(CreateMapViewerState());
+                    _chart3DComponent.RefreshChart();
                 }
-                else
-                {
-                    surface = (NMeshSurfaceSeries)chart.Series[0];
-                    if (chart.Series.Count > 1)
-                    {
-                        surface2 = (NMeshSurfaceSeries)chart.Series[1];
-                        if (chart.Series.Count > 2)
-                        {
-                            surface3 = (NMeshSurfaceSeries)chart.Series[2];
-                        }
-                    }
-                }
-
-                //SetPallete();
-
-                FillData(surface);
-                // hier
-                if (surface2 != null)
-                {
-                    surface2.Palette.Clear();
-                    surface2.Palette.Add(-255, Color.YellowGreen);
-                    surface2.Palette.Add(255, Color.YellowGreen);
-                    surface2.AutomaticPalette = false;
-                    //surface2.FillStyle = new NColorFillStyle(Color.YellowGreen);
-                    //surface2.FillMode = SurfaceFillMode.CustomColors;
-                    FillDataOriginal(surface2);
-                    if (!m_OverlayVisible)
-                    {
-                        surface2.Visible = false;
-                    }
-                    else
-                    {
-                        surface2.Visible = true;
-                    }
-
-                }
-                if (surface3 != null)
-                {
-                    surface3.Palette.Clear();
-                    surface3.Palette.Add(-255, Color.BlueViolet);
-                    surface3.Palette.Add(255, Color.BlueViolet);
-                    surface3.AutomaticPalette = false;
-                    //surface3.FillStyle = new NColorFillStyle(Color.BlueViolet);
-                    //surface3.FillMode = SurfaceFillMode.CustomColors;
-
-                    FillDataCompare(surface3);
-                    if (!m_OverlayVisible)
-                    {
-                        surface3.Visible = false;
-                    }
-                }
-
-                nChartControl1.Refresh();
-                Console.WriteLine("Chartcontrol refreshed");
             }
             catch (Exception E)
             {
@@ -1069,213 +465,6 @@ namespace VAGSuite
         double now_realMaxValue = double.MinValue;
         double now_realMinValue = double.MaxValue;
 
-        private void FillData(NMeshSurfaceSeries surface)
-        {
-            try
-            {
-                DataTable dt = (DataTable)gridControl1.DataSource;
-                int rowcount = 0;
-                now_realMaxValue = double.MinValue;
-                now_realMinValue = double.MaxValue;
-                //surface.Data.Clear();
-                foreach (DataRow dr in dt.Rows)
-                {
-                    for (int t = 0; t < dt.Columns.Count; t++)
-                    {
-                        double value = 0;
-                        if (m_viewtype == ViewType.Easy || m_viewtype == ViewType.Decimal)
-                        {
-                            value = Convert.ToInt32(dr[t]);
-                        }
-                        else if (m_viewtype == ViewType.Hexadecimal)
-                        {
-                            value = Convert.ToInt32(dr[t].ToString(), 16);
-
-                        }
-                        if (m_viewtype != ViewType.Decimal && m_viewtype != ViewType.Hexadecimal && m_viewtype != ViewType.ASCII)
-                        {
-                            value *= correction_factor;
-                            if (!_isCompareViewer) value += correction_offset;
-                        }
-                        surface.Data.SetValue(rowcount, t, value, /*y_axisvalues.GetValue(rowcount)*/ rowcount, /*x_axisvalues.GetValue(t)*/ t);
-                        if (value > now_realMaxValue) now_realMaxValue = value;
-                        if (value < now_realMinValue) now_realMinValue = value;
-                    }
-                    rowcount++;
-                }
-                if (now_realMaxValue != double.MinValue)
-                {
-                    surface.Palette.Clear();
-                    double diff = now_realMaxValue - now_realMinValue;
-                    if (m_OnlineMode)
-                    {
-                        surface.Palette.Add(now_realMinValue, Color.Wheat);
-                        surface.Palette.Add(now_realMinValue + 0.25 * diff, Color.LightBlue);
-                        surface.Palette.Add(now_realMinValue + 0.50 * diff, Color.SteelBlue);
-                        surface.Palette.Add(now_realMinValue + 0.75 * diff, Color.Blue);
-                        surface.Palette.Add(now_realMinValue + diff, Color.DarkBlue);
-
-                    }
-                    else
-                    {
-                        surface.Palette.Add(now_realMinValue, Color.Green);
-                        surface.Palette.Add(now_realMinValue + 0.25 * diff, Color.Yellow);
-                        surface.Palette.Add(now_realMinValue + 0.50 * diff, Color.Orange);
-                        surface.Palette.Add(now_realMinValue + 0.75 * diff, Color.OrangeRed);
-                        surface.Palette.Add(now_realMinValue + diff, Color.Red);
-                    }
-                    surface.PaletteSteps = 4;
-                    surface.AutomaticPalette = false;
-                }
-                /*if (m_issixteenbit)
-                {
-                    for (int tel = 0; tel < m_map_content.Length; tel+=2)
-                    {
-                    
-                    }
-                }
-                else
-                {
-                    for (int tel = 0; tel < m_map_content.Length; tel++)
-                    {
-                        int _y = tel / m_TableWidth;
-                        int _x = tel % m_TableWidth;
-                        surface.Data.SetValue(_x, _y, Convert.ToInt32(m_map_content[tel]));
-                    }
-                }*/
-            }
-            catch (Exception E)
-            {
-                Console.WriteLine("FillData: " + E.Message);
-            }
-        }
-
-        private void FillDataOriginal(NMeshSurfaceSeries surface)
-        {
-            try
-            {
-                DataTable dt = (DataTable)gridControl1.DataSource;
-                int rowcount = dt.Rows.Count;
-                int colcount = dt.Columns.Count;
-                for (int row = 0; row < rowcount; row++)
-                {
-                    for (int col = 0; col < colcount; col++)
-                    {
-                        try
-                        {
-                            if (m_issixteenbit)
-                            {
-                                int indexinmap = ((row * colcount) + col) * 2;
-                                Int32 ivalue = Convert.ToInt32(m_map_original_content[indexinmap]) * 256;
-                                ivalue += Convert.ToInt32(m_map_original_content[indexinmap + 1]);
-
-                                //Int32 diffivalue = Convert.ToInt32(m_map_content[indexinmap]) * 256;
-                                //diffivalue += Convert.ToInt32(m_map_content[indexinmap + 1]);
-                                //if (diffivalue != 0)
-                                {
-                                    if (ivalue > 32000)
-                                    {
-                                        ivalue = 65536 - ivalue;
-                                        ivalue = -ivalue;
-                                    }
-
-                                    double value = ivalue;
-                                    if (m_viewtype != ViewType.Decimal && m_viewtype != ViewType.Hexadecimal && m_viewtype != ViewType.ASCII)
-                                    {
-                                        value *= correction_factor;
-                                        value += correction_offset; // bij origineel wel doen
-                                    }
-                                    surface.Data.SetValue((rowcount - 1) - row, col, value, (rowcount - 1) - row, col);
-                                }
-                                //Console.WriteLine(surface.Name + ": " + row.ToString() + " " + col.ToString() + " value: " + value.ToString());
-                            }
-                            else
-                            {
-
-                                int indexinmap = ((row * colcount) + col);
-                                Int32 ivalue = Convert.ToInt32(m_map_original_content[indexinmap]);
-                                //Int32 diffivalue = Convert.ToInt32(m_map_content[indexinmap]);
-                                //if (diffivalue != 0)
-                                {
-                                    double value = ivalue;
-                                    if (m_viewtype != ViewType.Decimal && m_viewtype != ViewType.Hexadecimal && m_viewtype != ViewType.ASCII)
-                                    {
-                                        value *= correction_factor;
-                                        value += correction_offset;
-                                    }
-                                    surface.Data.SetValue((rowcount - 1) - row, col, value, (rowcount - 1) - row, col);
-                                }
-                                //Console.WriteLine(surface.Name + ": " + row.ToString() + " " + col.ToString() + " value: " + value.ToString());
-
-                            }
-                        }
-                        catch (Exception E)
-                        {
-                            Console.WriteLine("Failed to fill data for original map: " + E.Message);
-                        }
-                    }
-                }
-            }
-            catch (Exception E)
-            {
-                Console.WriteLine("FilleDataOriginal: " + E.Message);
-            }
-        }
-
-        private void FillDataCompare(NMeshSurfaceSeries surface)
-        {
-            DataTable dt = (DataTable)gridControl1.DataSource;
-            int rowcount = dt.Rows.Count;
-            int colcount = dt.Columns.Count;
-            for (int row = 0; row < rowcount; row++)
-            {
-                for (int col = colcount - 1; col >= 0; col--)
-                {
-                    if (m_issixteenbit)
-                    {
-                        int indexinmap = ((row * colcount) + col) * 2;
-                        Int32 ivalue = Convert.ToInt32(m_map_compare_content[indexinmap]) * 256;
-                        ivalue += Convert.ToInt32(m_map_compare_content[indexinmap + 1]);
-                        //Int32 diffivalue = Convert.ToInt32(m_map_content[indexinmap]) * 256;
-                        //diffivalue += Convert.ToInt32(m_map_content[indexinmap + 1]);
-                        //if (diffivalue != 0)
-                        {
-                            if (ivalue > 32000)
-                            {
-                                ivalue = 65536 - ivalue;
-                                ivalue = -ivalue;
-                            }
-                            double value = ivalue;
-                            if (m_viewtype != ViewType.Decimal && m_viewtype != ViewType.Hexadecimal && m_viewtype != ViewType.ASCII)
-                            {
-                                value *= correction_factor;
-                                value += correction_offset;
-                            }
-                            surface.Data.SetValue((rowcount - 1) - row, col, value, (rowcount - 1) - row, col);
-                        }
-                        //Console.WriteLine(surface.Name + ": " + row.ToString() + " " + col.ToString() + " value: " + value.ToString());
-
-                    }
-                    else
-                    {
-
-                        int indexinmap = ((row * colcount) + col);
-                        Int32 ivalue = Convert.ToInt32(m_map_compare_content[indexinmap]);
-                        //Int32 diffivalue = Convert.ToInt32(m_map_content[indexinmap]);
-                        //if (diffivalue != 0)
-                        {
-                            double value = ivalue;
-                            if (m_viewtype != ViewType.Decimal && m_viewtype != ViewType.Hexadecimal && m_viewtype != ViewType.ASCII)
-                            {
-                                value *= correction_factor;
-                                value += correction_offset;
-                            }
-                            surface.Data.SetValue((rowcount - 1) - row, col, value, (rowcount - 1) - row, col);
-                        }
-                    }
-                }
-            }
-        }
 
         public bool IsRedWhite
         {
@@ -1283,11 +472,6 @@ namespace VAGSuite
             set { m_isRedWhite = value; }
         }
 
-        /*public bool IsHexMode
-        {
-            get { return m_isHexMode; }
-            set { m_isHexMode = value; }
-        }*/
 
         public string Filename
         {
@@ -1313,7 +497,15 @@ namespace VAGSuite
         public byte[] Map_content
         {
             get { return m_map_content; }
-            set { m_map_content = value; }
+            set
+            {
+                m_map_content = value;
+                // Initialize m_map_original_content when m_map_content is first set
+                if (m_map_original_content == null && value != null)
+                {
+                    m_map_original_content = (byte[])value.Clone();
+                }
+            }
         }
 
         private byte[] m_map_compare_content;
@@ -1351,13 +543,13 @@ namespace VAGSuite
                 if (m_OnlineMode)
                 {
                     RefreshMeshGraph();
-                    UpdateChartControlSlice(GetDataFromGridView(false));
+                    UpdateChartControlSlice(GetDataFromGridView(m_isUpsideDown));
                     ShowTable(m_TableWidth, m_issixteenbit);
                 }
                 else
                 {
                     RefreshMeshGraph();
-                    UpdateChartControlSlice(GetDataFromGridView(false));
+                    UpdateChartControlSlice(GetDataFromGridView(m_isUpsideDown));
                     ShowTable(m_TableWidth, m_issixteenbit);
                 }
             }
@@ -1418,7 +610,10 @@ namespace VAGSuite
 
         private void SetGroupText()
         {
-            groupControl1.Text = "X: " + m_x_axis_name + " Y: " + m_y_axis_name + " Z: " + m_z_axis_name;
+            if (infoLabel != null)
+            {
+                infoLabel.Values.Text = "X: " + m_x_axis_name + " Y: " + m_y_axis_name + " Z: " + m_z_axis_name;
+            }
         }
 
         private string m_map_descr = string.Empty;
@@ -1511,85 +706,526 @@ namespace VAGSuite
             set { y_axisvalues = value; }
         }
 
-        /*public delegate void AxisEditorRequested(object sender, AxisEditorRequestedEventArgs e);
-        public event MapViewerEx.AxisEditorRequested onAxisEditorRequested;
-
-        public delegate void ReadDataFromSRAM(object sender, ReadFromSRAMEventArgs e);
-        public event MapViewerEx.ReadDataFromSRAM onReadFromSRAM;
-        public delegate void WriteDataToSRAM(object sender, WriteToSRAMEventArgs e);
-        public event MapViewerEx.WriteDataToSRAM onWriteToSRAM;
-
-        public delegate void ViewTypeChanged(object sender, ViewTypeChangedEventArgs e);
-        public event MapViewerEx.ViewTypeChanged onViewTypeChanged;
-
-
-        public delegate void GraphSelectionChanged(object sender, GraphSelectionChangedEventArgs e);
-        public event MapViewerEx.GraphSelectionChanged onGraphSelectionChanged;
-
-        public delegate void SurfaceGraphViewChanged(object sender, SurfaceGraphViewChangedEventArgs e);
-        public event MapViewerEx.SurfaceGraphViewChanged onSurfaceGraphViewChanged;
-
-        public delegate void NotifySaveSymbol(object sender, SaveSymbolEventArgs e);
-        public event MapViewerEx.NotifySaveSymbol onSymbolSave;
-
-        public delegate void SplitterMoved(object sender, SplitterMovedEventArgs e);
-        public event MapViewerEx.SplitterMoved onSplitterMoved;
-
-        public delegate void SelectionChanged(object sender, CellSelectionChangedEventArgs e);
-        public event MapViewerEx.SelectionChanged onSelectionChanged;
-
-        public delegate void NotifyAxisLock(object sender, AxisLockEventArgs e);
-        public event MapViewerEx.NotifyAxisLock onAxisLock;
-
-        public delegate void NotifySliderMove(object sender, SliderMoveEventArgs e);
-        public event MapViewerEx.NotifySliderMove onSliderMove;
-        
-        public delegate void ViewerClose(object sender, EventArgs e);
-        public event MapViewerEx.ViewerClose onClose;*/
 
         public MapViewerEx()
         {
+            Console.WriteLine("MapViewerEx: Constructor started");
             InitializeComponent();
+            
+            // Set background color to match theme to avoid white flashes
+            var theme = VAGEDCThemeManager.Instance.CurrentTheme;
+            this.BackColor = theme.WindowBackground;
+            
+            // Apply theme recursively to all controls
+            VAGEDCThemeManager.Instance.ApplyThemeToControl(this);
+            
+            // Ensure graph panel is visible by default
+            if (graphPanel != null) graphPanel.Visible = true;
+
             toolStripComboBox1.SelectedIndex = 0;
             toolStripComboBox2.SelectedIndex = 0;
+
+            this.Load += (s, e) => {
+                Console.WriteLine("MapViewerEx: Load event fired");
+            };
 
             nChartControl1.MouseWheel += new MouseEventHandler(nChartControl1_MouseWheel);
             nChartControl1.MouseDown += new MouseEventHandler(nChartControl1_MouseDown);
             nChartControl1.MouseUp += new MouseEventHandler(nChartControl1_MouseUp);
 
-            gridView1.MouseMove += new MouseEventHandler(gridView1_MouseMove);
-            
-            /*string[] datamembers = new string[1];
-            chartControl1.Series[0].ValueDataMembers.Clear();
-            datamembers.SetValue("Y", 0);
-            
-            chartControl1.Series[0].ValueDataMembers.AddRange(datamembers);
-            timer4.Enabled = false;*/
-/*            chartControl1.Series[0].ArgumentDataMember = "X";*/
+            gridControl1.MouseMove += new MouseEventHandler(gridView1_MouseMove);
+            gridControl1.EditingControlShowing += new DataGridViewEditingControlShowingEventHandler(gridView1_EditingControlShowing);
 
+            // Initialize Phase 5 Components
+            InitializePhase5Components();
+
+            // Initialize Phase 3 Services with default implementations
+            _mapRenderingService = new MapRenderingService();
+            _chartService = new ChartService();
+            _dataConversionService = new DataConversionService();
+            _clipboardService = new ClipboardService(_dataConversionService);
+            _smoothingService = new SmoothingService(_dataConversionService);
+            _mapOperationService = new MapOperationService(_dataConversionService);
+            _mapValidationService = new MapValidationService(_dataConversionService);
+            _controller = new MapViewerController(this);
+            
+            // Initialize Undo/Redo Service
+            _undoRedoService = new UndoRedoService();
+            _undoRedoService.StateChanged += OnUndoRedoStateChanged;
+            
+        }
+        
+        /// <summary>
+        /// Creates a MapViewerState from the current MapViewerEx state
+        /// </summary>
+        private MapViewerState CreateMapViewerState()
+        {
+            return new MapViewerState
+            {
+                Data = new MapData
+                {
+                    Content = m_map_content,
+                    OriginalContent = m_map_original_content,
+                    CompareContent = m_map_compare_content,
+                    Address = m_map_address,
+                    SramAddress = m_map_sramaddress,
+                    Length = m_map_length,
+                    IsSixteenBit = m_issixteenbit,
+                    TableWidth = m_TableWidth,
+                    MaxValueInTable = m_MaxValueInTable,
+                    OpenLoop = open_loop
+                },
+                Metadata = new MapMetadata
+                {
+                    Name = m_map_name,
+                    Description = m_map_descr,
+                    Filename = m_filename,
+                    Category = m_map_cat,
+                    XAxisName = m_x_axis_name,
+                    YAxisName = m_y_axis_name,
+                    ZAxisName = m_z_axis_name,
+                    XAxisUnits = m_xaxisUnits,
+                    YAxisUnits = m_yaxisUnits
+                },
+                Axes = new AxisData
+                {
+                    XAxisValues = x_axisvalues,
+                    YAxisValues = y_axisvalues,
+                    XAxisAddress = x_axisAddress,
+                    YAxisAddress = y_axisAddress,
+                    XCorrectionFactor = m_Xaxiscorrectionfactor,
+                    XCorrectionOffset = m_Xaxiscorrectionoffset,
+                    YCorrectionFactor = m_Yaxiscorrectionfactor,
+                    YCorrectionOffset = m_Yaxiscorrectionoffset
+                },
+                Configuration = new ViewConfiguration
+                {
+                    ViewType = m_viewtype,
+                    ViewSize = m_vs,
+                    IsUpsideDown = m_isUpsideDown,
+                    DisableColors = m_disablecolors,
+                    IsRedWhite = m_isRedWhite,
+                    CorrectionFactor = correction_factor,
+                    CorrectionOffset = correction_offset,
+                    LockMode = toolStripComboBox2.SelectedIndex,
+                    TableVisible = gridControl1.Visible,
+                    GraphVisible = graphPanel.Visible,
+                    IsDeltaMode = m_isDeltaMode
+                },
+                IsDirty = m_datasourceMutated,
+                IsCompareMode = _isCompareViewer,
+                IsDifferenceMode = m_isDifferenceViewer,
+                IsRAMViewer = m_isRAMViewer,
+                IsOnlineMode = m_OnlineMode,
+                MaxValueInTable = m_MaxValueInTable,
+                RealMaxValue = m_realMaxValue,
+                RealMinValue = m_realMinValue
+            };
+        }
+        
+        /// <summary>
+        /// Initializes Phase 5 UI components
+        /// </summary>
+        private void InitializePhase5Components()
+        {
+            try
+            {
+                Console.WriteLine("MapViewerEx: Initializing Phase 5 Components...");
+                
+                // Ensure services are initialized before components
+                if (_dataConversionService == null) _dataConversionService = new DataConversionService();
+                if (_mapRenderingService == null) _mapRenderingService = new MapRenderingService();
+                if (_chartService == null) _chartService = new ChartService();
+
+                // Create component instances
+                _mapGridComponent = new MapGridComponent(_dataConversionService, _mapRenderingService);
+                _chart3DComponent = new Chart3DComponent(_chartService, _dataConversionService);
+                _chart2DComponent = new Chart2DComponent(_chartService);
+                
+                // Apply Theme
+                VAGEDCThemeManager.Instance.ApplyThemeToForm(this.FindForm() ?? new Form());
+                ApplyThemeToADGV();
+                ApplyThemeToNavigator();
+                ApplyThemeToToolStrip();
+                UpdateMeshButtonHighlights();
+
+                // Wire up the external chart control to the component
+                // Verified: nChartControl1 is now OpenTK.GLControl and nChartControl2 is ZedGraph.ZedGraphControl
+                if (nChartControl1 != null)
+                {
+                    _chart3DComponent.SetChartControl(nChartControl1);
+                    nChartControl1.Dock = DockStyle.Fill;
+                    nChartControl1.Visible = true;
+                    nChartControl1.BringToFront();
+
+                    // Bring navigational buttons to front so they are visible over the OpenTK render
+                    simpleButton7.BringToFront(); // Zoom In
+                    simpleButton6.BringToFront(); // Zoom Out
+                    simpleButton4.BringToFront(); // Rotate Left
+                    simpleButton5.BringToFront(); // Rotate Right
+                    btnToggleWireframe.BringToFront(); // Wireframe Toggle
+                    btnToggleTooltips.BringToFront(); // Tooltip Toggle
+
+                    // Ensure overlay buttons have readable labels and themed font/color so they remain visible
+                    try
+                    {
+                        var btnFont = VAGEDCThemeManager.Instance.GetCustomFont(9f, FontStyle.Bold);
+                        KryptonButton[] overlayButtons = new KryptonButton[] { simpleButton7, simpleButton6, simpleButton4, simpleButton5, btnToggleWireframe, btnToggleTooltips };
+                        foreach (var kb in overlayButtons)
+                        {
+                            if (kb != null)
+                            {
+                                if (string.IsNullOrEmpty(kb.Values.Text))
+                                {
+                                    // Fallback labels for small overlay buttons
+                                    if (kb == simpleButton7) kb.Values.Text = "+";
+                                    else if (kb == simpleButton6) kb.Values.Text = "-";
+                                    else if (kb == simpleButton4) kb.Values.Text = "<";
+                                    else if (kb == simpleButton5) kb.Values.Text = ">";
+                                    else if (kb == btnToggleWireframe) kb.Values.Text = "W";
+                                    else if (kb == btnToggleTooltips) kb.Values.Text = "T";
+                                }
+                                // Apply a compact, legible font and theme color so labels are visible over GLControl
+                                kb.StateCommon.Content.ShortText.Font = btnFont;
+                                kb.StateCommon.Content.ShortText.Color1 = VAGEDCThemeManager.Instance.CurrentTheme.TextPrimary;
+                                // Prefer text-only for these overlay buttons
+                                kb.Values.Image = null;
+                                kb.Refresh();
+                            }
+                        }
+                    }
+                    catch { }
+
+                    // Tooltips removed for buildability in legacy Krypton 4.5.9
+
+                    Console.WriteLine($"MapViewerEx: nChartControl1 size: {nChartControl1.Width}x{nChartControl1.Height}");
+                }
+                
+                if (nChartControl2 != null)
+                {
+                    _chart2DComponent.SetChartControl(nChartControl2);
+                }
+                
+                // Wire up component events to MapViewerEx handlers
+                _chart3DComponent.ViewChanged += OnChart3DViewChanged;
+                Console.WriteLine("MapViewerEx: Phase 5 Components initialized.");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("MapViewerEx: CRITICAL ERROR in InitializePhase5Components: " + ex.Message);
+            }
+        }
+
+        private void ApplyThemeToADGV()
+        {
+            var theme = VAGEDCThemeManager.Instance.CurrentTheme;
+            gridControl1.BackgroundColor = theme.GridBackground;
+            gridControl1.GridColor = theme.GridBorder;
+            gridControl1.DefaultCellStyle.BackColor = theme.GridBackground;
+            gridControl1.DefaultCellStyle.ForeColor = theme.TextPrimary;
+            gridControl1.DefaultCellStyle.SelectionBackColor = theme.GridSelection;
+            gridControl1.DefaultCellStyle.SelectionForeColor = Color.White;
+            
+            gridControl1.ColumnHeadersDefaultCellStyle.BackColor = theme.GridHeaderBackground;
+            gridControl1.ColumnHeadersDefaultCellStyle.ForeColor = theme.GridHeaderText;
+            gridControl1.ColumnHeadersDefaultCellStyle.Font = theme.GridHeaderFont;
+            gridControl1.EnableHeadersVisualStyles = false;
+
+            gridControl1.RowHeadersDefaultCellStyle.BackColor = theme.GridHeaderBackground;
+            gridControl1.RowHeadersDefaultCellStyle.ForeColor = theme.GridHeaderText;
+        }
+
+        private void ApplyThemeToNavigator()
+        {
+            // Navigator removed
+        }
+
+        private void ApplyThemeToToolStrip()
+        {
+            var theme = VAGEDCThemeManager.Instance.CurrentTheme;
+            toolStrip1.Renderer = VAGEDCThemeManager.Instance.GetToolStripRenderer();
+            toolStrip1.BackColor = theme.ToolbarBackground;
+            toolStrip1.ForeColor = theme.ToolbarText;
+            
+            Font toolStripFont = VAGEDCThemeManager.Instance.GetCustomFont(9f, FontStyle.Regular);
+            foreach (ToolStripItem item in toolStrip1.Items)
+            {
+                item.Font = toolStripFont;
+                item.ForeColor = theme.ToolbarText;
+                if (item is ToolStripComboBox combo)
+                {
+                    // Fix white-on-white for ToolStripComboBox (Map modifiers and View types)
+                    // VAGEDC Dark skin uses #3C3C3C for input backgrounds
+                    combo.FlatStyle = FlatStyle.Flat;
+                    combo.ComboBox.BackColor = Color.FromArgb(60, 60, 60);
+                    combo.ComboBox.ForeColor = Color.White;
+                }
+                else if (item is ToolStripTextBox textBox)
+                {
+                    textBox.BackColor = Color.FromArgb(60, 60, 60);
+                    textBox.ForeColor = Color.White;
+                }
+            }
+
+            // Style TrackBar
+            if (trackBarControl1 != null)
+            {
+                trackBarControl1.PaletteMode = PaletteMode.Custom;
+                trackBarControl1.Palette = VAGEDCThemeManager.Instance.CustomPalette;
+                trackBarControl1.StateCommon.Tick.Color1 = theme.TextSecondary;
+                trackBarControl1.StateCommon.Track.Color1 = theme.AccentPrimary;
+                trackBarControl1.StateCommon.Track.Color2 = theme.AccentPrimary;
+                trackBarControl1.StateCommon.Track.Color3 = theme.AccentPrimary;
+                trackBarControl1.StateCommon.Track.Color4 = theme.AccentPrimary;
+                trackBarControl1.StateCommon.Track.Color5 = theme.AccentPrimary;
+            }
+
+            // Style the Info Label
+            if (infoLabel != null)
+            {
+                infoLabel.StateCommon.ShortText.Color1 = theme.TextPrimary;
+                infoLabel.StateCommon.ShortText.Font = VAGEDCThemeManager.Instance.GetCustomFont(10f, FontStyle.Bold);
+            }
+
+            // Style Bottom Panel Buttons
+            KryptonButton[] bottomButtons = new KryptonButton[] { simpleButton1, simpleButton2, simpleButton3, simpleButton8, simpleButton9, simpleButton10 };
+            foreach (var btn in bottomButtons)
+            {
+                if (btn != null)
+                {
+                    // CRITICAL: Force Custom PaletteMode
+                    btn.PaletteMode = PaletteMode.Custom;
+                    btn.Palette = VAGEDCThemeManager.Instance.CustomPalette;
+                    
+                    // Use Standalone style for consistent appearance across all states
+                    btn.ButtonStyle = ButtonStyle.Standalone;
+                    
+                    // Configure StateCommon as the base for all states
+                    btn.StateCommon.Back.Color1 = Color.FromArgb(14, 99, 156); // VAGEDC Dark normal blue (#0E639C)
+                    btn.StateCommon.Back.ColorStyle = PaletteColorStyle.Solid;
+                    btn.StateCommon.Border.Color1 = theme.BorderPrimary;
+                    btn.StateCommon.Border.DrawBorders = PaletteDrawBorders.All;
+                    btn.StateCommon.Border.Width = 1;
+                    btn.StateCommon.Content.ShortText.Color1 = Color.White;
+                    btn.StateCommon.Content.ShortText.Font = VAGEDCThemeManager.Instance.GetCustomFont(9f, FontStyle.Regular);
+
+                    // Configure StateNormal (enabled, not pressed)
+                    btn.StateNormal.Back.Color1 = Color.FromArgb(14, 99, 156); // VAGEDC Dark normal blue (#0E639C)
+                    btn.StateNormal.Back.ColorStyle = PaletteColorStyle.Solid;
+                    btn.StateNormal.Content.ShortText.Color1 = Color.White;
+                    
+                    // CRITICAL FIX: Explicitly configure StateDisabled for visible text in disabled state
+                    // Use a muted gray background with WHITE text for maximum contrast
+                    btn.StateDisabled.Back.Color1 = Color.FromArgb(58, 61, 65); // Muted gray #3A3D41
+                    btn.StateDisabled.Back.ColorStyle = PaletteColorStyle.Solid;
+                    btn.StateDisabled.Border.Color1 = Color.FromArgb(80, 80, 80);
+                    btn.StateDisabled.Border.DrawBorders = PaletteDrawBorders.All;
+                    btn.StateDisabled.Border.Width = 1;
+                    
+                    // Ensure text is WHITE for visibility on gray background
+                    btn.StateDisabled.Content.ShortText.Color1 = Color.White; // Pure white for maximum contrast
+                    btn.StateDisabled.Content.ShortText.Color2 = Color.White;
+                    btn.StateDisabled.Content.ShortText.ColorStyle = PaletteColorStyle.Solid;
+                    
+                    // Also set StateTracking (Hover) to ensure it doesn't revert to system style
+                    btn.StateTracking.Back.Color1 = Color.FromArgb(17, 119, 187); // hover (#1177BB-ish)
+                    btn.StateTracking.Back.ColorStyle = PaletteColorStyle.Solid;
+                    btn.StateTracking.Content.ShortText.Color1 = Color.White;
+                    
+                    // And StatePressed
+                    btn.StatePressed.Back.Color1 = Color.FromArgb(0, 122, 204); // pressed (#007ACC)
+                    btn.StatePressed.Back.ColorStyle = PaletteColorStyle.Solid;
+                    btn.StatePressed.Content.ShortText.Color1 = Color.White;
+
+                    // OverrideDefault (AcceptButton state)
+                    btn.OverrideDefault.Back.Color1 = Color.FromArgb(14, 99, 156);
+                    btn.OverrideDefault.Back.ColorStyle = PaletteColorStyle.Solid;
+                    btn.OverrideDefault.Content.ShortText.Color1 = Color.White;
+                    btn.OverrideDefault.Border.Color1 = theme.BorderPrimary;
+                    btn.OverrideDefault.Border.DrawBorders = PaletteDrawBorders.All;
+
+                    // OverrideFocus (Focused state)
+                    btn.OverrideFocus.Back.Color1 = Color.FromArgb(14, 99, 156);
+                    btn.OverrideFocus.Back.ColorStyle = PaletteColorStyle.Solid;
+                    btn.OverrideFocus.Content.ShortText.Color1 = Color.White;
+                    btn.OverrideFocus.Border.Color1 = Color.White; // Highlight border for focus
+                    btn.OverrideFocus.Border.DrawBorders = PaletteDrawBorders.All;
+
+                    // Force refresh to apply state changes
+                    btn.Refresh();
+                }
+            }
+
+            // Style Graph Toggle Buttons
+            KryptonCheckButton[] toggleButtons = new KryptonCheckButton[] { btnGraph3D, btnGraph2D };
+            foreach (var btn in toggleButtons)
+            {
+                if (btn != null)
+                {
+                    btn.PaletteMode = PaletteMode.Custom;
+                    btn.Palette = VAGEDCThemeManager.Instance.CustomPalette;
+                    btn.ButtonStyle = ButtonStyle.Standalone;
+                    
+                    // Normal (Unchecked)
+                    btn.StateCommon.Back.Color1 = Color.FromArgb(51, 51, 51);
+                    btn.StateCommon.Back.ColorStyle = PaletteColorStyle.Solid;
+                    btn.StateCommon.Content.ShortText.Color1 = Color.White;
+                    btn.StateCommon.Border.Color1 = theme.BorderPrimary;
+                    btn.StateCommon.Border.DrawBorders = PaletteDrawBorders.All;
+                    
+                    // Checked
+                    btn.StateCheckedNormal.Back.Color1 = Color.FromArgb(0, 122, 204); // Active Blue
+                    btn.StateCheckedNormal.Content.ShortText.Color1 = Color.White;
+                    
+                    // Tracking
+                    btn.StateTracking.Back.Color1 = Color.FromArgb(80, 80, 80);
+                }
+            }
+
+            // Style 3D Mesh Navigation Buttons (Vertical stack)
+            KryptonButton[] meshButtons = new KryptonButton[] { simpleButton4, simpleButton5, simpleButton6, simpleButton7, btnToggleWireframe, btnToggleTooltips, btnToggleOverlay };
+            foreach (var btn in meshButtons)
+            {
+                if (btn != null)
+                {
+                    btn.PaletteMode = PaletteMode.Custom;
+                    btn.Palette = VAGEDCThemeManager.Instance.CustomPalette;
+                    btn.ButtonStyle = ButtonStyle.Standalone;
+                    
+                    // Use StateNormal - use a neutral VAGEDC Dark skin surface for overlay buttons
+                    btn.StateNormal.Back.Color1 = Color.FromArgb(51, 51, 51); // neutral dark surface
+                    btn.StateNormal.Back.ColorStyle = PaletteColorStyle.Solid;
+                    btn.StateNormal.Content.ShortText.Color1 = Color.White;
+                    btn.StateNormal.Content.ShortText.Font = VAGEDCThemeManager.Instance.GetCustomFont(8f, FontStyle.Bold);
+                    
+                    btn.StateNormal.Border.Color1 = Color.White;
+                    btn.StateNormal.Border.DrawBorders = PaletteDrawBorders.All;
+                    btn.StateNormal.Border.Width = 1;
+
+                    // Hover state for mesh buttons
+                    btn.StateTracking.Back.Color1 = Color.FromArgb(80, 80, 80);
+                    btn.StateTracking.Back.ColorStyle = PaletteColorStyle.Solid;
+                    btn.StateTracking.Content.ShortText.Color1 = Color.White;
+                }
+            }
+        }
+
+        private void UpdateMeshButtonHighlights()
+        {
+            if (_chart3DComponent == null) return;
+
+            var theme = VAGEDCThemeManager.Instance.CurrentTheme;
+            Color activeColor = Color.FromArgb(0, 122, 204); // VAGEDC Dark Blue for active state
+            Color inactiveColor = Color.FromArgb(60, 60, 60); // Default dark for overlay buttons
+
+            if (btnToggleWireframe != null)
+            {
+                bool isWireframe = _chart3DComponent.IsWireframeMode;
+                btnToggleWireframe.StateNormal.Back.Color1 = isWireframe ? activeColor : inactiveColor;
+            }
+
+            if (btnToggleTooltips != null)
+            {
+                bool isTooltips = _chart3DComponent.IsTooltipsEnabled;
+                btnToggleTooltips.StateNormal.Back.Color1 = isTooltips ? activeColor : inactiveColor;
+            }
+        }
+
+        /// <summary>
+        /// Uses MapGridComponent to render cell with proper coloring and formatting.
+        /// This method delegates to the component for rendering logic while keeping control in MapViewerEx.
+        /// </summary>
+        private void RenderCellWithComponent(DataGridViewCellPaintingEventArgs e, int cellValue)
+        {
+            // Use MapGridComponent's rendering logic
+            _mapGridComponent.LoadData(
+                m_map_content,
+                m_map_length,
+                CreateMapViewerState());
+            
+            // Apply the component's color calculation
+            Color cellColor = _mapRenderingService.CalculateCellColor(
+                cellValue,
+                m_MaxValueInTable,
+                m_OnlineMode,
+                m_isRedWhite);
+            
+            if (!m_disablecolors)
+            {
+                using (SolidBrush sb = new SolidBrush(cellColor))
+                {
+                    e.Graphics.FillRectangle(sb, e.CellBounds);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Uses Chart3DComponent to refresh the 3D mesh graph.
+        /// </summary>
+        private void RefreshMeshGraphWithComponent()
+        {
+            if (_chart3DComponent != null)
+            {
+                _chart3DComponent.LoadData(CreateMapViewerState());
+                _chart3DComponent.RefreshChart();
+            }
+        }
+
+        /// <summary>
+        /// Uses Chart2DComponent to update the 2D chart slice.
+        /// </summary>
+        private void Update2DChartWithComponent(byte[] data)
+        {
+            if (_chart2DComponent != null && m_TableWidth == 1)
+            {
+                MapViewerState state = CreateMapViewerState();
+                _chart2DComponent.LoadData(data, m_map_length, state);
+                _chart2DComponent.RefreshChart(state);
+            }
+        }
+
+        /// <summary>
+        /// Gets cell value from grid using component patterns.
+        /// </summary>
+        private int GetCellValueFromGrid(int rowHandle, int columnIndex)
+        {
+            object cellValue = gridControl1.Rows[rowHandle].Cells[columnIndex].Value;
+            if (cellValue == null) return 0;
+            
+            if (m_viewtype == ViewType.Hexadecimal)
+            {
+                return Convert.ToInt32(cellValue.ToString(), 16);
+            }
+            else
+            {
+                return _dataConversionService.ParseValue(cellValue.ToString(), m_viewtype);
+            }
+        }
+
+        /// <summary>
+        /// Sets cell value in grid using component patterns.
+        /// </summary>
+        private void SetCellValueInGrid(int rowHandle, int columnIndex, object value)
+        {
+            gridControl1.Rows[rowHandle].Cells[columnIndex].Value = value;
+        }
+
+        private void OnChart3DViewChanged(object sender, SurfaceGraphViewChangedEventArgsEx e)
+        {
+            CastSurfaceGraphChangedEventEx(e.DepthX, e.DepthY, e.Zoom, e.Rotation, e.Elevation);
         }
 
         void gridView1_MouseMove(object sender, MouseEventArgs e)
         {
             if (m_map_name == "TargetAFR" || m_map_name == "FeedbackAFR" || m_map_name == "FeedbackvsTargetAFR")
             {
-                ShowHitInfo(gridView1.CalcHitInfo(new Point(e.X, e.Y)));
+                ShowHitInfo(gridControl1.HitTest(e.X, e.Y));
             }
         }
 
         void nChartControl1_MouseUp(object sender, MouseEventArgs e)
         {
-            if (e.Button == MouseButtons.Right)
-            {
-                nChartControl1.Controller.Tools.Clear();
-                NDragTool dragTool = null;
-                dragTool = new NTrackballTool();
-                nChartControl1.Controller.Tools.Add(dragTool);
-            }
-            //<GS-07062010>
-            CastSurfaceGraphChangedEventEx(nChartControl1.Charts[0].Projection.XDepth, nChartControl1.Charts[0].Projection.YDepth, nChartControl1.Charts[0].Projection.Zoom, nChartControl1.Charts[0].Projection.Rotation, nChartControl1.Charts[0].Projection.Elevation);
-
-
+            m_isDragging = false;
         }
 
         private void CastSurfaceGraphChangedEventEx(float xdepth, float ydepth, float zoom, float rotation, float elevation)
@@ -1603,40 +1239,48 @@ namespace VAGSuite
             }
         }
 
-
         void nChartControl1_MouseMove(object sender, MouseEventArgs e)
         {
+            if (m_isDragging && _chart3DComponent != null)
+            {
+                float dx = e.X - _mouse_drag_x;
+                float dy = e.Y - _mouse_drag_y;
+
+                float rotation, elevation, zoom;
+                _chart3DComponent.GetView(out rotation, out elevation, out zoom);
+
+                rotation += dx * 0.5f;
+                elevation += dy * 0.5f;
+
+                _chart3DComponent.SetView(rotation, elevation, zoom);
+
+                _mouse_drag_x = e.X;
+                _mouse_drag_y = e.Y;
+            }
         }
 
         void nChartControl1_MouseDown(object sender, MouseEventArgs e)
         {
-            if (e.Button == MouseButtons.Right)
+            if (e.Button == MouseButtons.Left)
             {
-                nChartControl1.Controller.Tools.Clear();
-                NDragTool dragTool = null;
-                dragTool = new NOffsetTool();
-                nChartControl1.Controller.Tools.Add(dragTool);
-                //dragTool.BeginDragMouseCommand.MouseButton = MouseButtons.Right;
-                //dragTool.EndDragMouseCommand.MouseButton = MouseButtons.Right;
+                m_isDragging = true;
+                _mouse_drag_x = e.X;
+                _mouse_drag_y = e.Y;
             }
-
         }
 
         void nChartControl1_MouseWheel(object sender, MouseEventArgs e)
         {
-            // wieltje wordt zoomin/out
-            if (e.Delta > 0)
+            if (_chart3DComponent != null)
             {
-                nChartControl1.Charts[0].Projection.Zoom += 5;
-                nChartControl1.Refresh();
+                float rotation, elevation, zoom;
+                _chart3DComponent.GetView(out rotation, out elevation, out zoom);
+
+                if (e.Delta > 0) zoom *= 1.1f;
+                else zoom /= 1.1f;
+
+                _chart3DComponent.SetView(rotation, elevation, zoom);
             }
-            else
-            {
-                nChartControl1.Charts[0].Projection.Zoom -= 5;
-                nChartControl1.Refresh();
-            }
-            //<GS-07062010>
-            CastSurfaceGraphChangedEventEx(nChartControl1.Charts[0].Projection.XDepth, nChartControl1.Charts[0].Projection.YDepth, nChartControl1.Charts[0].Projection.Zoom, nChartControl1.Charts[0].Projection.Rotation, nChartControl1.Charts[0].Projection.Elevation);
         }
 
 
@@ -1654,627 +1298,144 @@ namespace VAGSuite
 
         public void ShowTable(int tablewidth, bool issixteenbits)
         {
-            double m_realValue;
-
-            m_MaxValueInTable = 0;
-            //if (m_isHexMode)
-            if (m_viewtype == ViewType.Hexadecimal)
-            {
-                int lenvals = m_map_length;
-                if (issixteenbits) lenvals /= 2;
-            }
-            else
-            {
-                int lenvals = m_map_length;
-                if (issixteenbits) lenvals /= 2;
-            }
-
-
+            Console.WriteLine($"🧑🔬 [DEBUG] MapViewerEx.ShowTable: Width={tablewidth}, 16bit={issixteenbits}, Name={m_map_name}");
             m_TableWidth = tablewidth;
             m_issixteenbit = issixteenbits;
-            DataTable dt = new DataTable();
+
             if (m_map_length != 0 && m_map_name != string.Empty)
             {
-
-                if (tablewidth > 0)
-                {
-                    int numberrows = (int)(m_map_length / tablewidth);
-                    if (issixteenbits) numberrows /= 2;
-                    int map_offset = 0;
-                    /* if (numberrows > 0)
-                     {*/
-                    // aantal kolommen = 8
-
-                    dt.Columns.Clear();
-                    for (int c = 0; c < tablewidth; c++)
-                    {
-                        dt.Columns.Add(c.ToString());
-                    }
-
-                    if (issixteenbits)
-                    {
-
-                        for (int i = 0; i < numberrows; i++)
-                        {
-                            //ListViewItem lvi = new ListViewItem();
-                            //lvi.UseItemStyleForSubItems = false;
-                            object[] objarr = new object[tablewidth];
-                            int b;
-                            for (int j = 0; j < tablewidth; j++)
-                            {
-                                b = (byte)m_map_content.GetValue(map_offset++);
-                                b *= 256;
-                                b += (byte)m_map_content.GetValue(map_offset++);
-                                /*if ( (b & 0x8000) > 0)
-                                {
-                                    //valtot = 0x10000 - valtot;
-                                    b &= 0x7FFF;
-                                    b = -b;
-                                }*/
-                                if (b > 0xF000)
-                                {
-                                    //b ^= 0xFFFF;
-                                    b = 0x10000 - b;
-                                    b = -b;
-                                }
-                                // TEST!!!
-                                /* else if ((b & 0x8000) > 0)
-                                 {
-                                     //valtot = 0x10000 - valtot;
-                                     b &= 0x7FFF;
-                                     b = -b;
-                                 }*/
-
-                                
-                                if (b > m_MaxValueInTable) m_MaxValueInTable = b;
-                                m_realValue = b;
-                                m_realValue *= correction_factor;
-                                if (!_isCompareViewer) m_realValue += correction_offset;
-                                if (m_realValue > m_realMaxValue) m_realMaxValue = m_realValue;
-                                if (m_realValue < m_realMinValue) m_realMinValue = m_realValue;
-                                // TEST
-                                //b = (int)(correction_factor * (double)b);
-                                //b = (int)(correction_offset + (double)b);
-                                // TEST
-                                //if (m_isHexMode)
-                                if (m_viewtype == ViewType.Hexadecimal)
-                                {
-                                    objarr.SetValue(b.ToString("X4"), j);
-                                }
-                                else if (m_viewtype == ViewType.ASCII)
-                                {
-                                    //objarr.SetValue(b.ToString("X4"), j);
-                                    // show as ascii characters
-                                    try
-                                    {
-                                        objarr.SetValue(Convert.ToChar(b), j);
-                                    }
-                                    catch (Exception E)
-                                    {
-                                        Console.WriteLine("Failed to convert to ascii: " + E.Message);
-                                        objarr.SetValue(Convert.ToChar(0x20), j);
-                                    }
-                                }
-                                else
-                                {
-                                    objarr.SetValue(b.ToString(), j);
-                                }
-                                //lvi.SubItems.Add(b.ToString("X4"));
-                                //lvi.SubItems[j + 1].BackColor = Color.FromArgb((int)(b / 256), 255 - (int)(b / 256), 0);
-                            }
-                            //listView2.Items.Add(lvi);
-                            if (m_isUpsideDown)
-                            {
-                                System.Data.DataRow r = dt.NewRow();
-                                r.ItemArray = objarr;
-                                dt.Rows.InsertAt(r, 0);
-                            }
-                            else
-                            {
-                                dt.Rows.Add(objarr);
-                            }
-                        }
-                        // en dan het restant nog in een nieuwe rij zetten
-                        if (map_offset < m_map_length)
-                        {
-                            object[] objarr = new object[tablewidth];
-                            int b;
-                            int sicnt = 0;
-                            for (int v = map_offset; v < m_map_length - 1; v++)
-                            {
-                                //b = (byte)m_map_content.GetValue(map_offset++);
-                                if (map_offset <= m_map_content.Length - 1)
-                                {
-                                    b = (byte)m_map_content.GetValue(map_offset++);
-                                    b *= 256;
-                                    b += (byte)m_map_content.GetValue(map_offset++);
-                                    if (b > 0xF000)
-                                    {
-                                        //                                        b ^= 0xFFFF;
-                                        b = 0x10000 - b;
-
-                                        b = -b;
-                                    }
-                                    /*if (b > 0x10000)
-                                    {
-                                        b ^= 0xFFFF;
-                                        b = -b;
-                                    }*/
-                                    // TEST!!!
-                                    /*  else if ((b & 0x8000) > 0)
-                                      {
-                                          //valtot = 0x10000 - valtot;
-                                          b &= 0x7FFF;
-                                          b = -b;
-                                      }*/
-                                    /*if ((b & 0x8000) > 0)
-                                    {
-                                        //valtot = 0x10000 - valtot;
-                                        b &= 0x7FFF;
-                                        b = -b;
-                                    }*/
-                                    if (b > m_MaxValueInTable) m_MaxValueInTable = b;
-                                    m_realValue = b;
-                                    m_realValue *= correction_factor;
-                                    if (!_isCompareViewer) m_realValue += correction_offset;
-                                    if (m_realValue > m_realMaxValue) m_realMaxValue = m_realValue;
-                                    if (m_realValue < m_realMinValue) m_realMinValue = m_realValue;
-                                    // TEST
-                                    //b = (int)(correction_factor * (double)b);
-                                    //b = (int)(correction_offset + (double)b);
-
-                                    // TEST
-
-                                    //                                    if (m_isHexMode)
-                                    if (m_viewtype == ViewType.Hexadecimal)
-                                    {
-                                        objarr.SetValue(b.ToString("X4"), sicnt);
-                                    }
-                                    else if (m_viewtype == ViewType.ASCII)
-                                    {
-                                        //objarr.SetValue(b.ToString("X4"), j);
-                                        // show as ascii characters
-                                        objarr.SetValue(Convert.ToChar(b), sicnt);
-                                    }
-                                    else
-                                    {
-                                        objarr.SetValue(b.ToString(), sicnt);
-                                    }
-                                }
-                                sicnt++;
-                                //lvi.SubItems[lvi.SubItems.Count - 1].BackColor = Color.FromArgb((int)(b / 256), 255 - (int)(b / 256), 0);
-                            }
-                            /*for (int t = 0; t < (tablewidth - 1) - sicnt; t++)
-                            {
-                                lvi.SubItems.Add("");
-                            }*/
-                            //listView2.Items.Add(lvi);
-                            if (m_isUpsideDown)
-                            {
-                                System.Data.DataRow r = dt.NewRow();
-                                r.ItemArray = objarr;
-                                dt.Rows.InsertAt(r, 0);
-                            }
-                            else
-                            {
-
-                                dt.Rows.Add(objarr);
-                            }
-                        }
-
-                    }
-                    else
-                    {
-
-                        for (int i = 0; i < numberrows; i++)
-                        {
-                            object[] objarr = new object[tablewidth];
-                            int b;
-                            for (int j = 0; j < (tablewidth); j++)
-                            {
-                                b = (byte)m_map_content.GetValue(map_offset++);
-                                if (b > m_MaxValueInTable) m_MaxValueInTable = b;
-                                m_realValue = b;
-                                m_realValue *= correction_factor;
-                                if (!_isCompareViewer) m_realValue += correction_offset;
-                                if (m_realValue > m_realMaxValue) m_realMaxValue = m_realValue;
-                                if (m_realValue < m_realMinValue) m_realMinValue = m_realValue;
-                                // TEST
-                                //b = (byte)(correction_factor * (double)b);
-                                //b = (byte)(correction_offset + (double)b);
-
-                                // TEST
-
-                                //if (m_isHexMode)
-                                if (m_viewtype == ViewType.Hexadecimal)
-                                {
-                                    objarr.SetValue(b.ToString("X2"), j);
-                                }
-                                else if (m_viewtype == ViewType.ASCII)
-                                {
-                                    //objarr.SetValue(b.ToString("X4"), j);
-                                    // show as ascii characters
-                                    objarr.SetValue(Convert.ToChar(b), j);
-                                }
-                                else
-                                {
-                                    objarr.SetValue(b.ToString(), j);
-                                }
-                            }
-                            if (m_isUpsideDown)
-                            {
-                                System.Data.DataRow r = dt.NewRow();
-                                r.ItemArray = objarr;
-                                dt.Rows.InsertAt(r, 0);
-                            }
-                            else
-                            {
-
-                                dt.Rows.Add(objarr);
-                            }
-                        }
-                        // en dan het restant nog in een nieuwe rij zetten
-                        if (map_offset < m_map_length)
-                        {
-                            object[] objarr = new object[tablewidth];
-                            byte b;
-                            int sicnt = 0;
-                            for (int v = map_offset; v < m_map_length /*- 1*/; v++)
-                            {
-                                b = (byte)m_map_content.GetValue(map_offset++);
-                                if (b > m_MaxValueInTable) m_MaxValueInTable = b;
-                                m_realValue = b;
-                                m_realValue *= correction_factor;
-                                if (!_isCompareViewer) m_realValue += correction_offset;
-                                if (m_realValue > m_realMaxValue) m_realMaxValue = m_realValue;
-                                if (m_realValue < m_realMinValue) m_realMinValue = m_realValue;
-                                // TEST
-                                //b = (byte)(correction_factor * (double)b);
-                                //b = (byte)(correction_offset + (double)b);
-
-                                // TEST
-
-                                //if (m_isHexMode)
-                                if (m_viewtype == ViewType.Hexadecimal)
-                                {
-                                    objarr.SetValue(b.ToString("X2"), sicnt);
-                                }
-                                else if (m_viewtype == ViewType.ASCII)
-                                {
-                                    //objarr.SetValue(b.ToString("X4"), j);
-                                    // show as ascii characters
-                                    objarr.SetValue(Convert.ToChar(b), sicnt);
-                                }
-                                else
-                                {
-                                    objarr.SetValue(b.ToString(), sicnt);
-                                }
-                                sicnt++;
-                            }
-                            if (m_isUpsideDown)
-                            {
-                                System.Data.DataRow r = dt.NewRow();
-                                r.ItemArray = objarr;
-                                dt.Rows.InsertAt(r, 0);
-                            }
-                            else
-                            {
-
-                                dt.Rows.Add(objarr);
-                            }
-                        }
-                    }
-                }
+                MapViewerState state = CreateMapViewerState();
+                DataTable dt = _dataConversionService.ConvertToDataTable(state.Data, state.Configuration);
+                
+                // Use the refactored service to calculate statistics
+                _dataConversionService.CalculateStatistics(
+                    dt,
+                    m_viewtype,
+                    correction_factor,
+                    correction_offset,
+                    _isCompareViewer,
+                    out m_MaxValueInTable,
+                    out m_realMinValue,
+                    out m_realMaxValue);
 
                 gridControl1.DataSource = dt;
 
-                if (!gridView1.OptionsView.ColumnAutoWidth)
+                if (gridControl1.AutoSizeColumnsMode != DataGridViewAutoSizeColumnsMode.Fill)
                 {
-                    for (int c = 0; c < gridView1.Columns.Count; c++)
+                    for (int c = 0; c < gridControl1.Columns.Count; c++)
                     {
-                        gridView1.Columns[c].Width = 40;
+                        gridControl1.Columns[c].Width = 40;
                     }
                 }
 
-
-                // set axis
-                // scale to 3 bar?
+                // set axis indicator width for Y-axis labels and accommodate unit labels
                 int indicatorwidth = -1;
-                for (int i = 0; i < y_axisvalues.Length; i++)
+                float xUnitWidth = 0f, yUnitWidth = 0f;
+                using (Graphics g = gridControl1.CreateGraphics())
                 {
-                    string yval = Convert.ToInt32(y_axisvalues.GetValue(i)).ToString();
-                    if (m_viewtype == ViewType.Hexadecimal)
+                    for (int i = 0; i < y_axisvalues.Length; i++)
                     {
-                        yval = Convert.ToInt32(y_axisvalues.GetValue(i)).ToString("X4");
+                        string yval = _dataConversionService.FormatValue(Convert.ToInt32(y_axisvalues.GetValue(i)), m_viewtype, true);
+                        // Add a small buffer for the dot and padding
+                        SizeF size = g.MeasureString(yval + ". ", this.Font);
+                        if (size.Width > indicatorwidth) indicatorwidth = (int)size.Width;
+                        m_textheight = (int)size.Height;
                     }
-                    if (m_y_axis_name == "MAP")
-                    {
-                    }
-                    Graphics g = gridControl1.CreateGraphics();
-                    SizeF size = g.MeasureString(yval, this.Font);
-                    if (size.Width > indicatorwidth) indicatorwidth = (int)size.Width;
-                    m_textheight = (int)size.Height;
-                    g.Dispose();
-
+                    Font smallFont = VAGEDCThemeManager.Instance.GetCustomFont(8f, FontStyle.Regular);
+                    if (!string.IsNullOrEmpty(m_xaxisUnits)) xUnitWidth = g.MeasureString(m_xaxisUnits, smallFont).Width;
+                    if (!string.IsNullOrEmpty(m_yaxisUnits)) yUnitWidth = g.MeasureString(m_yaxisUnits, smallFont).Width;
                 }
                 if (indicatorwidth > 0)
                 {
-                    gridView1.IndicatorWidth = indicatorwidth + 6; // keep margin
+                    // Ensure minimum width for units display in top-left and provide padding
+                    int unitWidth = (int)Math.Ceiling(Math.Max(xUnitWidth, yUnitWidth));
+                    gridControl1.RowHeadersWidth = Math.Max(Math.Max(indicatorwidth + 10, unitWidth + 18), 45);
                 }
 
-                int maxxval = 0;
-                for (int i = 0; i < x_axisvalues.Length; i++)
+                // Apply X-axis labels to column headers
+                for (int i = 0; i < x_axisvalues.Length && i < gridControl1.Columns.Count; i++)
                 {
                     int xval = Convert.ToInt32(x_axisvalues.GetValue(i));
                     if (xval > 0xF000)
                     {
-                        //xval ^= 0xFFFF;
                         xval = 0x10000 - xval;
                         xval = -xval;
                         x_axisvalues.SetValue(xval, i);
                     }
-
-                    /* if (xval > 0x10000)
-                     {
-                         xval ^= 0xFFFF;
-                         xval = -xval;
-                     }
-                     else if ((xval & 0x8000) > 0)
-                     {
-                         //valtot = 0x10000 - valtot;
-                         xval &= 0x7FFF;
-                         xval = -xval;
-                     }*/
-
-                    if (xval > maxxval) maxxval = xval;
+                    
+                    string xlabel;
+                    if (m_viewtype == ViewType.Hexadecimal)
+                    {
+                        xlabel = xval.ToString(xval <= 255 ? "X2" : "X4");
+                    }
+                    else
+                    {
+                        double temp = (double)xval * m_Xaxiscorrectionfactor + m_Xaxiscorrectionoffset;
+                        xlabel = temp.ToString("F2");
+                    }
+                    gridControl1.Columns[i].HeaderText = xlabel;
                 }
-                if (maxxval <= 255) m_xformatstringforhex = "X2";
+                if (x_axisvalues.Length > 0 && x_axisvalues[0] <= 255) m_xformatstringforhex = "X2";
+                Console.WriteLine($"🧑🔬 [DEBUG] MapViewerEx.ShowTable: Data bound. Rows={gridControl1.RowCount}");
+
+                // Disable filter/sort arrows on column headers
+                foreach (DataGridViewColumn col in gridControl1.Columns)
+                {
+                    col.SortMode = DataGridViewColumnSortMode.NotSortable;
+                    // Use reflection to disable filtering if the specific type is not available at compile time
+                    try
+                    {
+                        var filterProp = col.GetType().GetProperty("FilterAndSortEnabled");
+                        if (filterProp != null) filterProp.SetValue(col, false, null);
+                    }
+                    catch { }
+                }
             }
 
             if (m_TableWidth > 1)
             {
-                xtraTabControl1.SelectedTabPage = xtraTabPage1;
-               
+                // Enable switching
+                btnGraph3D.Enabled = true;
+                btnGraph2D.Enabled = true;
+                
+                // Default to 3D view
+                btnGraph3D_Click(this, EventArgs.Empty);
+
                 SetViewTypeParams(m_vs);
-                trackBarControl1.Properties.Minimum = 0;
-                trackBarControl1.Properties.Maximum = x_axisvalues.Length - 1;
-                labelControl8.Text = X_axis_name + " values";
+                trackBarControl1.Minimum = 0;
+                trackBarControl1.Maximum = x_axisvalues.Length - 1;
+                labelControl8.Values.Text = X_axis_name + " values";
                 trackBarControl1.Value = 0;
-                nChartControl1.Settings.ShapeRenderingMode = ShapeRenderingMode.HighSpeed;
-                nChartControl1.Controller.Tools.Add(new NSelectorTool());
-                nChartControl1.Controller.Tools.Add(new NTrackballTool());
-
-                // set a chart title
-                NLabel title = nChartControl1.Labels.AddHeader(m_map_name);
-                title.TextStyle.FontStyle = new NFontStyle("Times New Roman", 18, FontStyle.Italic);
-                title.TextStyle.FillStyle = new NColorFillStyle(Color.FromArgb(68, 90, 108));
-
-                // setup chart
-                Console.WriteLine("Number of charts: " + nChartControl1.Charts.Count.ToString());
-
-
-
-                NChart chart = nChartControl1.Charts[0];
-                nChartControl1.Legends.Clear();
-                chart.Enable3D = true;
-                chart.Width = 60.0f;
-                chart.Depth = 60.0f;
-                //chart.Height = 25.0f;
-                chart.Height = 35.0f;
-                chart.Projection.SetPredefinedProjection(PredefinedProjection.PerspectiveTilted);
-                chart.LightModel.SetPredefinedLightModel(PredefinedLightModel.ShinyTopLeft);
-                /*NOrdinalScaleConfigurator ordinalScale = (NOrdinalScaleConfigurator)chart.Axis(StandardAxis.PrimaryX).ScaleConfigurator;
-                ordinalScale.MajorGridStyle.SetShowAtWall(ChartWallType.Floor, true);
-                ordinalScale.MajorGridStyle.SetShowAtWall(ChartWallType.Back, true);
-                ordinalScale.DisplayDataPointsBetweenTicks = false;*/
-
-                // oud
-                NStandardScaleConfigurator scaleConfiguratorX = (NStandardScaleConfigurator)chart.Axis(StandardAxis.PrimaryX).ScaleConfigurator;
-                scaleConfiguratorX.MaxTickCount = dt.Rows.Count;
-                scaleConfiguratorX.MajorTickMode = MajorTickMode.AutoMaxCount;
-
-
-                // nieuw
-                /*NLinearScaleConfigurator scaleConfiguratorX = new NLinearScaleConfigurator();
-                chart.Axis(StandardAxis.PrimaryX).ScaleConfigurator = scaleConfiguratorX;
-                scaleConfiguratorX.MajorGridStyle.SetShowAtWall(ChartWallType.Floor, true);
-                scaleConfiguratorX.MajorGridStyle.SetShowAtWall(ChartWallType.Back, true);
-                scaleConfiguratorX.RoundToTickMax = false;
-                scaleConfiguratorX.RoundToTickMin = false;*/
-
-                NScaleTitleStyle titleStyleX = (NScaleTitleStyle)scaleConfiguratorX.Title;
-                titleStyleX.Text = m_y_axis_name;
-                //<GS-08032010> as waarden nog omzetten indien noodzakelijk (MAP etc)
-                scaleConfiguratorX.AutoLabels = false;
-                scaleConfiguratorX.Labels.Clear();
-
-                for (int t = y_axisvalues.Length - 1; t >= 0; t--)
+                
+                // Initialize and configure the 3D chart using the component
+                if (_chart3DComponent != null)
                 {
-
-                    string yvalue = ConvertYAxisValue(y_axisvalues.GetValue(t).ToString());
-                    scaleConfiguratorX.Labels.Add(yvalue);
+                    _chart3DComponent.LoadData(CreateMapViewerState());
+                    _chart3DComponent.InitializeChart3D();
+                    _chart3DComponent.RefreshChart();
                 }
-            
-                NStandardScaleConfigurator scaleConfiguratorY = (NStandardScaleConfigurator)chart.Axis(StandardAxis.Depth).ScaleConfigurator;
-                scaleConfiguratorY.MajorTickMode = MajorTickMode.AutoMaxCount;
-                scaleConfiguratorY.MaxTickCount = dt.Columns.Count;
-                NScaleTitleStyle titleStyleY = (NScaleTitleStyle)scaleConfiguratorY.Title;
-                titleStyleY.Text = m_x_axis_name;
-                scaleConfiguratorY.Labels.Clear();
-
-                scaleConfiguratorY.AutoLabels = false;
-                for (int t = 0; t < x_axisvalues.Length; t++)
-                {
-                    string xvalue = ConvertXAxisValue(x_axisvalues.GetValue(t).ToString());
-                    scaleConfiguratorY.Labels.Add(xvalue);
-                }
-
-                NStandardScaleConfigurator scaleConfiguratorZ = (NStandardScaleConfigurator)chart.Axis(StandardAxis.PrimaryY).ScaleConfigurator;
-                scaleConfiguratorZ.MajorTickMode = MajorTickMode.AutoMaxCount;
-                NScaleTitleStyle titleStyleZ = (NScaleTitleStyle)scaleConfiguratorZ.Title;
-                titleStyleZ.Text = m_z_axis_name;
-
-                scaleConfiguratorZ.AutoLabels = true;
-
-                NMeshSurfaceSeries surface = null;
-                if (chart.Series.Count == 0)
-                {
-                    surface = (NMeshSurfaceSeries)chart.Series.Add(SeriesType.MeshSurface);
-                }
-                else
-                {
-                    surface = (NMeshSurfaceSeries)chart.Series[0];
-                }
-
-
-                if (m_map_original_content != null)
-                {
-                    btnToggleOverlay.Visible = true;
-                    NMeshSurfaceSeries surface2 = null;
-                    if (chart.Series.Count == 1)
-                    {
-                        surface2 = (NMeshSurfaceSeries)chart.Series.Add(SeriesType.MeshSurface);
-                    }
-                    else
-                    {
-                        surface2 = (NMeshSurfaceSeries)chart.Series[1];
-                    }
-                    surface2.PositionValue = 10.0;
-                    surface2.Name = "Surface2";
-                    if (m_issixteenbit)
-                    {
-                        surface2.Data.SetGridSize((m_map_content.Length / 2) / m_TableWidth, m_TableWidth);
-                    }
-                    else
-                    {
-                        surface2.Data.SetGridSize(m_map_content.Length / m_TableWidth, m_TableWidth);
-                    }
-                    surface2.ValueFormatter.FormatSpecifier = "0.00";
-                    surface2.FillMode = SurfaceFillMode.Zone;
-                    surface2.FillStyle.SetTransparencyPercent(50);
-                    surface2.SmoothPalette = true;
-                    surface2.FrameColorMode = SurfaceFrameColorMode.Zone;//Uniform;
-                    surface2.FrameMode = SurfaceFrameMode.MeshContour;
-                    NMeshSurfaceSeries surface3 = null;
-                    if (chart.Series.Count == 2)
-                    {
-                        surface3 = (NMeshSurfaceSeries)chart.Series.Add(SeriesType.MeshSurface);
-                    }
-                    else
-                    {
-                        surface3 = (NMeshSurfaceSeries)chart.Series[2];
-                    }
-                    surface3.PositionValue = 10.0;
-                    surface3.Name = "Surface3";
-                    if (m_issixteenbit)
-                    {
-                        surface3.Data.SetGridSize((m_map_content.Length / 2) / m_TableWidth, m_TableWidth);
-                    }
-                    else
-                    {
-                        surface3.Data.SetGridSize(m_map_content.Length / m_TableWidth, m_TableWidth);
-                    }
-                    surface3.ValueFormatter.FormatSpecifier = "0.00";
-                    surface3.FillMode = SurfaceFillMode.Zone;
-                    surface3.FillStyle.SetTransparencyPercent(50);
-                    surface3.SmoothPalette = true;
-                    surface3.FrameColorMode = SurfaceFrameColorMode.Zone;
-                    surface3.FrameMode = SurfaceFrameMode.MeshContour;
-                }
-
-                chart.Wall(ChartWallType.Back).Visible = false;
-                chart.Wall(ChartWallType.Left).Visible = false;
-                chart.Wall(ChartWallType.Right).Visible = false;
-                chart.Wall(ChartWallType.Floor).Visible = false;
-
-                surface.Name = "Surface";
-                //surface.Legend.Mode = SeriesLegendMode.SeriesLogic;
-                surface.PositionValue = 10.0;
-
-                // always 256 * 256 ?
-
-                if (m_issixteenbit)
-                {
-                    surface.Data.SetGridSize((m_map_content.Length / 2) / m_TableWidth, m_TableWidth);
-                }
-                else
-                {
-                    surface.Data.SetGridSize(m_map_content.Length / m_TableWidth, m_TableWidth);
-                }
-                //surface.SyncPaletteWithAxisScale = true;
-                //surface.PaletteSteps = 16;
-                surface.ValueFormatter.FormatSpecifier = "0.00";
-                //surface.FillStyle = new NColorFillStyle(Color.Green);
-
-
-                surface.FillMode = SurfaceFillMode.Zone; // <GS-08032010>
-                surface.SmoothPalette = true;
-                surface.FrameColorMode = SurfaceFrameColorMode.Uniform;
-                surface.FillStyle.SetTransparencyPercent(25);
-                surface.FrameMode = SurfaceFrameMode.MeshContour;
-                RefreshMeshGraph();
-
-                //byte[] bts = GetDataFromGridView(false);
-                //UpdateChartControlSlice(bts);
-
-                /*
-                x = "MAP";
-                y = "RPM";
-                z = "Degrees";
-                 */
             }
             else if (m_TableWidth == 1)
             {
-                xtraTabControl1.SelectedTabPage = xtraTabPage2;
+                // Force 2D view
+                btnGraph3D.Enabled = false;
+                btnGraph2D.Enabled = true;
+                btnGraph2D_Click(this, EventArgs.Empty);
                 
                 SetViewTypeParams(m_vs);
-                trackBarControl1.Properties.Minimum = 0;
-                trackBarControl1.Properties.Maximum = x_axisvalues.Length - 1;
-                labelControl8.Text = X_axis_name + " values";
-                /*** end test ***/
-                trackBarControl1.Properties.Minimum = 0;
-                trackBarControl1.Properties.Maximum = 0;
+                trackBarControl1.Minimum = 0;
+                trackBarControl1.Maximum = 0;
                 trackBarControl1.Enabled = false;
-                labelControl8.Text = X_axis_name;
+                labelControl8.Values.Text = X_axis_name;
 
-                DataTable chartdt = new DataTable();
-                chartdt.Columns.Add("X", Type.GetType("System.Double"));
-                chartdt.Columns.Add("Y", Type.GetType("System.Double"));
-                double valcount = 0;
-                if (m_issixteenbit)
+                // Initialize and configure the 2D chart using the component
+                if (_chart2DComponent != null)
                 {
-                    for (int t = 0; t < m_map_length; t += 2)
-                    {
-                        double yval = valcount;
-                        double value = Convert.ToDouble(m_map_content.GetValue(t)) * 256;
-                        value += Convert.ToDouble(m_map_content.GetValue(t + 1));
-                        if (y_axisvalues.Length > valcount) yval = Convert.ToDouble((int)y_axisvalues.GetValue((int)valcount));
-                        chartdt.Rows.Add(yval, value);
-                        valcount++;
-                    }
+                    MapViewerState state = CreateMapViewerState();
+                    _chart2DComponent.LoadData(m_map_content, m_map_length, state);
+                    _chart2DComponent.RefreshChart(state);
                 }
-                else
-                {
-                    for (int t = 0; t < m_map_length; t++)
-                    {
-                        double yval = valcount;
-                        double value = Convert.ToDouble(m_map_content.GetValue(t));
-                        if (y_axisvalues.Length > valcount) yval = Convert.ToDouble((int)y_axisvalues.GetValue((int)valcount));
-                        chartdt.Rows.Add(yval, value);
-                        valcount++;
-                    }
-                }
-                //chartControl1.Series[0].Label.Text = m_map_name;
-                /*chartControl1.Series[0].LegendText = m_map_name;
-                chartControl1.DataSource = chartdt;
-                string[] datamembers = new string[1];
-                chartControl1.Series[0].ValueDataMembers.Clear();
-                datamembers.SetValue("Y", 0);
-                chartControl1.Series[0].ValueDataMembers.AddRange(datamembers);
-                chartControl1.Series[0].ArgumentDataMember = "X";
-                chartControl1.Visible = true;*/
             }
-            Init2dChart();
             m_trackbarBlocked = false;
 
             if (this.m_map_address >= 0xF00000 || (m_isOpenSoftware && m_isRAMViewer))
@@ -2287,65 +1448,13 @@ namespace VAGSuite
                     timer5.Enabled = true;
                 }
             }
+            // Reset mutation state after initial table load to prevent false-positive "Data was mutated" warnings
+            m_datasourceMutated = false;
+            simpleButton2.Enabled = false;
+            simpleButton3.Enabled = false;
         }
 
-        private void Init2dChart()
-        {
-            nChartControl2.Settings.ShapeRenderingMode = ShapeRenderingMode.HighSpeed;
-            nChartControl2.Legends.Clear(); // no legend
-            NChart chart2d = nChartControl2.Charts[0];
-
-            NSmoothLineSeries surface = null;
-            if (chart2d.Series.Count == 0)
-            {
-                surface = (NSmoothLineSeries)chart2d.Series.Add(SeriesType.SmoothLine);
-            }
-            else
-            {
-                surface = (NSmoothLineSeries)chart2d.Series[0];
-            }
-
-            chart2d.BoundsMode = BoundsMode.Stretch;
-            NLinearScaleConfigurator linearScale = (NLinearScaleConfigurator)chart2d.Axis(StandardAxis.PrimaryY).ScaleConfigurator;
-            linearScale.MajorGridStyle.LineStyle.Pattern = LinePattern.Dot;
-            linearScale.MajorGridStyle.SetShowAtWall(ChartWallType.Back, true);
-            NScaleStripStyle stripStyle = new NScaleStripStyle(new NColorFillStyle(Color.Beige), null, true, 0, 0, 1, 1);
-            stripStyle.Interlaced = true;
-            stripStyle.SetShowAtWall(ChartWallType.Back, true);
-            stripStyle.SetShowAtWall(ChartWallType.Left, true);
-            linearScale.StripStyles.Add(stripStyle);
-            NSmoothLineSeries line = null;
-            if (chart2d.Series.Count == 0)
-            {
-                line = (NSmoothLineSeries)chart2d.Series.Add(SeriesType.SmoothLine);
-            }
-            else
-            {
-                line = (NSmoothLineSeries)chart2d.Series[0];
-            }
-            line.Name = m_map_name;
-            line.Legend.Mode = SeriesLegendMode.Series;
-            line.UseXValues = true;
-            line.UseZValues = false;
-            line.DataLabelStyle.Visible = true;
-            line.MarkerStyle.Visible = true;
-            line.MarkerStyle.PointShape = PointShape.Sphere;
-            line.MarkerStyle.AutoDepth = true;
-            line.MarkerStyle.Width = new NLength(1.4f, NRelativeUnit.ParentPercentage);
-            line.MarkerStyle.Height = new NLength(1.4f, NRelativeUnit.ParentPercentage);
-            line.MarkerStyle.Depth = new NLength(1.4f, NRelativeUnit.ParentPercentage);
-            //line.HorizontalAxes = y_axisvalues;
-
-            surface.Name = "Surface";
-            //surface.Legend.Mode = SeriesLegendMode.SeriesLogic;
-            //surface.PositionValue = 10.0;
-            for (int i = 0; i < y_axisvalues.Length; i++)
-            {
-                surface.XValues.Add(y_axisvalues.GetValue(i));
-            }
-            NStyleSheet styleSheet = NStyleSheet.CreatePredefinedStyleSheet(PredefinedStyleSheet.Nevron);
-            styleSheet.Apply(nChartControl2.Document);
-        }
+        // The Init2dChart method is now handled by Chart2DComponent.ConfigureChart
 
         private void SetViewTypeParams(ViewSize vs)
         {
@@ -2354,142 +1463,23 @@ namespace VAGSuite
 
         private void UpdateChartControlSlice(byte[] data)
         {
-
-            DataTable chartdt = new DataTable();
-            chartdt.Columns.Add("X", Type.GetType("System.Double"));
-            chartdt.Columns.Add("Y", Type.GetType("System.Double"));
-            double valcount = 0;
-            int offsetinmap = (int)trackBarControl1.Value;
-
-            try
+            if (_chart2DComponent != null)
             {
-                labelControl9.Text = X_axis_name + " [" + x_axisvalues.GetValue((int)trackBarControl1.Value).ToString() + "]";
+                MapViewerState state = CreateMapViewerState();
+                _chart2DComponent.LoadData(data, m_map_length, state);
                 
-            }
-            catch (Exception E)
-            {
-                Console.WriteLine("value: " + (int)trackBarControl1.Value + " " + E.Message);
-            }
-
-            int numberofrows = data.Length / m_TableWidth;
-            if (m_issixteenbit)
-            {
-                numberofrows /= 2;
-                offsetinmap *= 2;
-            }
-
-            if (m_issixteenbit)
-            {
-                for (int t = (numberofrows - 1); t >= 0; t--)
+                if (m_TableWidth > 1)
                 {
-                    double yval = valcount;
-                    double value = Convert.ToDouble(data.GetValue(offsetinmap + (t * (m_TableWidth * 2)))) * 256;
-                    value += Convert.ToDouble(data.GetValue(offsetinmap + (t * (m_TableWidth * 2)) + 1));
-                    if (value > 32000)
-                    {
-                        value = 65536 - value;
-                        value = -value;
-                    }
-                    value *= correction_factor;
-                    value += correction_offset;
-                    //value = ConvertForThreeBarSensor(value);
-                    if (y_axisvalues.Length > valcount) yval = Convert.ToDouble((int)y_axisvalues.GetValue((int)valcount));
-                    
-
-                    chartdt.Rows.Add(yval, value);
-                    valcount++;
+                    // Explicitly update the slice based on current slider position
+                    _chart2DComponent.UpdateSlice(data, (int)trackBarControl1.Value);
+                }
+                else
+                {
+                    _chart2DComponent.RefreshChart(state);
                 }
             }
-            else
-            {
-                for (int t = (numberofrows - 1); t >= 0; t--)
-                {
-                    double yval = valcount;
-                    double value = Convert.ToDouble(data.GetValue(offsetinmap + (t * (m_TableWidth))));
-                    value *= correction_factor;
-                    value += correction_offset;
-                    //value = ConvertForThreeBarSensor(value);
-
-                    if (y_axisvalues.Length > valcount) yval = Convert.ToDouble((int)y_axisvalues.GetValue((int)valcount));
-                    
-                    chartdt.Rows.Add(yval, value);
-                    valcount++;
-                }
-            }
-
-            //chartControl1.Series[0].Label.Text = m_map_name;
-            /*chartControl1.Series[0].LegendText = m_map_name;
-            chartControl1.DataSource = chartdt;
-            //chartControl1.Series[0].PointOptions.PointView = PointView.ArgumentAndValues;
-            chartControl1.Invalidate();*/
-
-            NChart chart = nChartControl2.Charts[0];
-            //NSeries series = (NSeries)chart.Series[0];
-            NSmoothLineSeries line = null;
-            if (chart.Series.Count == 0)
-            {
-                line = (NSmoothLineSeries)chart.Series.Add(SeriesType.SmoothLine);
-            }
-            else
-            {
-                line = (NSmoothLineSeries)chart.Series[0];
-            }
-            // set length of axis
-            //NStandardScaleConfigurator scaleConfiguratorX = (NStandardScaleConfigurator)chart.Axis(StandardAxis.PrimaryX).ScaleConfigurator;
-            //scaleConfiguratorX.MajorTickMode = MajorTickMode.AutoMaxCount;
-            //NScaleTitleStyle titleStyleX = (NScaleTitleStyle)scaleConfiguratorX.Title;
-            //titleStyleX.Text = m_y_axis_name;
-            //<GS-08032010> as waarden nog omzetten indien noodzakelijk (MAP etc)
-            //scaleConfiguratorX.AutoLabels = true;
-            //series.HorizontalAxes = y_axisvalues;
-            //scaleConfiguratorX.Labels.Clear();
-            /*for (int t = y_axisvalues.Length - 1; t >= 0; t--)
-            {
-                string yvalue = y_axisvalues.GetValue(t).ToString();
-                if (m_y_axis_name == "MAP" || m_y_axis_name == "Pressure error (bar)")
-                {
-                    try
-                    {
-                        float v = (float)Convert.ToDouble(yvalue);
-                        if (m_viewtype == ViewType.Easy3Bar)
-                        {
-                            v *= 1.2F;
-                        }
-                        else if (m_viewtype == ViewType.Easy35Bar)
-                        {
-                            v *= 1.4F;
-                        }
-                        else if (m_viewtype == ViewType.Easy4Bar)
-                        {
-                            v *= 1.6F;
-                        }
-                        v *= (float)0.01F;
-                        if (m_y_axis_name == "MAP")
-                        {
-                            v -= 1;
-                        }
-                        yvalue = v.ToString("F2");
-                    }
-                    catch (Exception cE)
-                    {
-                        Console.WriteLine(cE.Message);
-                    }
-                }
-                scaleConfiguratorX.Labels.Add(yvalue);
-                Console.WriteLine("Added axis label: " + yvalue);
-
-            }*/
-            line.ClearDataPoints();
-            foreach (DataRow dr in chartdt.Rows)
-            {
-                //<GS-09032010> fill second 2d chart here
-                //series.Values.Add(dr["Y"]);
-                line.AddDataPoint(new NDataPoint(Convert.ToDouble(dr["X"]), Convert.ToDouble(dr["Y"])));
-                //Console.WriteLine("Added value: " + dr["Y"].ToString());
-            }
-            nChartControl2.Refresh();
-
-
+            // Ensure 2D chart is visible if we are in 2D mode
+            if (m_TableWidth == 1 && nChartControl2 != null) nChartControl2.Visible = true;
         }
 
         private void simpleButton1_Click(object sender, EventArgs e)
@@ -2544,226 +1534,214 @@ namespace VAGSuite
             }
         }
 
-        private double ConvertToDouble(string v)
+
+
+
+        private void advancedDataGridView1_CellPainting(object sender, DataGridViewCellPaintingEventArgs e)
         {
-            double d = 0;
-            string newv = string.Empty;
-            foreach (char c in v)
-            {
-                if (c == ',' || c == '.') newv += c;
-                else if (c >= 0x30 && c <= 0x39) newv += c;
-                else if (c == 'A' || c == 'a') newv += c;
-                else if (c == 'B' || c == 'b') newv += c;
-                else if (c == 'C' || c == 'c') newv += c;
-                else if (c == 'D' || c == 'd') newv += c;
-                else if (c == 'E' || c == 'e') newv += c;
-                else if (c == 'F' || c == 'f') newv += c;
-            }
-            if (newv == "") return d;
-            string vs = "";
-            vs = newv.Replace(System.Threading.Thread.CurrentThread.CurrentCulture.NumberFormat.NumberGroupSeparator, System.Threading.Thread.CurrentThread.CurrentCulture.NumberFormat.NumberDecimalSeparator);
-            Double.TryParse(vs, out d);
-            return d;
-        }
-
-
-
-        private void gridView1_CustomDrawCell(object sender, DevExpress.XtraGrid.Views.Base.RowCellCustomDrawEventArgs e)
-        {
-            
             try
             {
-                if (e.CellValue != null)
+                var theme = VAGEDCThemeManager.Instance.CurrentTheme;
+                if (e.RowIndex < 0 || e.ColumnIndex < 0)
                 {
-                    if (e.CellValue != DBNull.Value)
+                    // Column header cell (top row) - paint without ADGV filter glyphs
+                    if (e.RowIndex == -1 && e.ColumnIndex >= 0)
                     {
-                        int b = 0;
-                        int cellvalue = 0;
+                        e.PaintBackground(e.CellBounds, true);
+                        // Draw header text centered and suppress filter glyphs (custom painting avoids ADGV floating filter)
+                        string headerText = gridControl1.Columns[e.ColumnIndex].HeaderText;
+                        using (SolidBrush brush = new SolidBrush(theme.GridHeaderText))
+                        {
+                            TextRenderer.DrawText(e.Graphics, headerText, gridControl1.ColumnHeadersDefaultCellStyle.Font ?? e.CellStyle.Font, e.CellBounds, theme.GridHeaderText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                        }
+                        e.Handled = true;
+                    }
+                    // Handle the top-left corner cell (Unit display with diagonal line)
+                    else if (e.RowIndex == -1 && e.ColumnIndex == -1)
+                    {
+                        e.PaintBackground(e.CellBounds, true);
+                        using (Pen pen = new Pen(theme.GridBorder, 1))
+                        {
+                            e.Graphics.DrawLine(pen, e.CellBounds.Left, e.CellBounds.Top, e.CellBounds.Right, e.CellBounds.Bottom);
+                        }
+
+                        using (SolidBrush brush = new SolidBrush(theme.GridHeaderText))
+                        {
+                            Font smallFont = VAGEDCThemeManager.Instance.GetCustomFont(8f, FontStyle.Regular);
+                            // Measure sizes to place units properly without overlap
+                            SizeF ySize = e.Graphics.MeasureString(m_yaxisUnits, smallFont);
+                            SizeF xSize = e.Graphics.MeasureString(m_xaxisUnits, smallFont);
+                            float yX = e.CellBounds.Right - ySize.Width - 6f;
+                            float yY = e.CellBounds.Top + 2f;
+                            float xX = e.CellBounds.Left + 4f;
+                            float xY = e.CellBounds.Bottom - xSize.Height - 3f;
+                            if (!string.IsNullOrEmpty(m_yaxisUnits))
+                                e.Graphics.DrawString(m_yaxisUnits, smallFont, brush, new PointF(yX, yY));
+                            if (!string.IsNullOrEmpty(m_xaxisUnits))
+                                e.Graphics.DrawString(m_xaxisUnits, smallFont, brush, new PointF(xX, xY));
+                        }
+                        e.Handled = true;
+                    }
+                    // Handle row headers for Y-axis labels
+                    else if (e.RowIndex >= 0 && e.ColumnIndex == -1 && y_axisvalues != null && y_axisvalues.Length > e.RowIndex)
+                    {
+                        string yvalue;
+                        int index = m_isUpsideDown ? (y_axisvalues.Length - 1) - e.RowIndex : e.RowIndex;
+                        int rawY = Convert.ToInt32(y_axisvalues.GetValue(index));
+
                         if (m_viewtype == ViewType.Hexadecimal)
                         {
-                            b = Convert.ToInt32(e.CellValue.ToString(), 16);
-                            cellvalue = b;
+                            yvalue = rawY.ToString("X4");
                         }
                         else
                         {
-                            b = Convert.ToInt32(e.CellValue.ToString());
-                            cellvalue = b;
-                        }
-                        b *= 255;
-                        if (m_MaxValueInTable != 0)
-                        {
-                            b /= m_MaxValueInTable;
+                            double temp = (double)rawY * m_Yaxiscorrectionfactor + m_Yaxiscorrectionoffset;
+                            yvalue = temp.ToString("F1");
                         }
 
-                        // new version
-
-                        b = 0;
-                        double td = 0;
-                        int tempcellvalue = 0;
-                        if (m_viewtype == ViewType.Hexadecimal)
+                        e.PaintBackground(e.CellBounds, true);
+                        using (SolidBrush brush = new SolidBrush(theme.GridHeaderText))
                         {
-                            b = Convert.ToInt32(e.CellValue.ToString(), 16);
-                            td = b;
-                            if (m_viewtype == ViewType.Easy)
-                            {
-                                td *= correction_factor;
-                                td += correction_offset;
-                            }
-                            tempcellvalue = Convert.ToInt32(td);
+                            // Use the themed grid cell font and vertically center the text
+                            var fontToUse = theme.GridCellFont;
+                            SizeF measured = e.Graphics.MeasureString(yvalue, fontToUse);
+                            float y = e.CellBounds.Y + (e.CellBounds.Height - measured.Height) / 2f;
+                            e.Graphics.DrawString(yvalue, fontToUse, brush, new PointF(e.CellBounds.X + 4, y));
                         }
-                        else
-                        {
-                            b = Convert.ToInt32(ConvertToDouble(e.CellValue.ToString()));
-                            td = b;
-                            if (m_viewtype == ViewType.Easy)
-                            {
-                                td *= correction_factor;
-                                td += correction_offset;
-                            }
-                            tempcellvalue = Convert.ToInt32(td);
+                        e.Handled = true;
+                    }
+                    return;
+                }
 
+                if (e.Value == null || e.Value == DBNull.Value) return;
+
+                int cellValue = _dataConversionService.ParseValue(e.Value.ToString(), m_viewtype);
+                
+                // Get original value for delta mode
+                int originalValue = 0;
+                if (m_isDeltaMode && m_map_original_content != null)
+                {
+                    // Calculate the byte offset in the original content
+                    int rowIndex = m_isUpsideDown ? (gridControl1.RowCount - 1 - e.RowIndex) : e.RowIndex;
+                    int byteOffset = (rowIndex * m_TableWidth + e.ColumnIndex) * (m_issixteenbit ? 2 : 1);
+                    
+                    if (byteOffset >= 0 && byteOffset < m_map_original_content.Length)
+                    {
+                        if (m_issixteenbit && byteOffset + 1 < m_map_original_content.Length)
+                        {
+                            originalValue = m_map_original_content[byteOffset] * 256 + m_map_original_content[byteOffset + 1];
                         }
-                        td *= 255;
-                        b = Convert.ToInt32(td);
-                        if (now_realMaxValue != double.MinValue && now_realMaxValue != 0)
+                        else if (!m_issixteenbit)
                         {
-                            b /= Convert.ToInt32(now_realMaxValue);
-                        }
-
-                        // upto here
-
-
-                        int red = 128;
-                        int green = 128;
-                        int blue = 128;
-                        Color c = Color.White;
-                        if (m_OnlineMode)
-                        {
-                            b /= 2;
-                            red = b;
-                            if (red < 0) red = 0;
-                            if (red > 255) red = 255;
-                            if (b > 255) b = 255;
-                            green = 255 - red;
-                            blue = 255 - red;
-                            c = Color.FromArgb(red, green, blue);
-                            // if (b == 0) c = Color.Transparent;
-
-                        }
-                        else if (!m_isRedWhite)
-                        {
-                            red = b;
-                            if (red < 0) red = 0;
-                            if (red > 255) red = 255;
-                            if (b > 255) b = 255;
-                            blue = 0;
-                            green = 255 - red;
-                            c = Color.FromArgb(red, green, blue);
-                        }
-                        else
-                        {
-                            if (b < 0) b = -b;
-                            if (b > 255) b = 255;
-                            c = Color.FromArgb(b, Color.Red);
-                        }
-                        
-                        if (m_viewtype == ViewType.Easy )
-                        {
-                            float dispvalue = 0;
-                            dispvalue = (float)cellvalue;
-                            if (correction_offset != 0 || correction_factor != 1)
-                            {
-                                dispvalue = (float)((float)cellvalue * (float)correction_factor) + (float)correction_offset;
-                                if (m_viewtype != ViewType.Hexadecimal)
-                                //if (!m_isHexMode)
-                                {
-                                    if (m_map_name.StartsWith("Injector duration") || m_map_name.StartsWith("Start of injection"))
-                                    {
-                                        e.DisplayText = dispvalue.ToString("F1") + "\u00b0";
-                                        /*if (dispvalue < 0)
-                                        {
-                                            Console.WriteLine("Negative value:  " + cellvalue.ToString());
-
-                                        }*/
-                                    }
-                                    else if (m_map_name.StartsWith("N75"))
-                                    {
-                                        e.DisplayText = dispvalue.ToString("F0") + @"%";
-                                    }
-                                    else
-                                    {
-                                        e.DisplayText = dispvalue.ToString("F2");
-                                    }
-                                }
-                                else
-                                {
-                                    //e.DisplayText = dispvalue.ToString();
-                                }
-                            }
-                            else if (m_map_name.StartsWith("N75"))
-                            {
-                                e.DisplayText = dispvalue.ToString("F0") + @"%";
-                            }
-                        }
-                        //if (m_map_name == "BFuelCal.Map" || m_map_name == "IgnNormCal.Map" || m_map_name == "TargetAFR" || m_map_name == "FeedbackAFR" || m_map_name == "FeedbackvsTargetAFR")
-                        if (X_axis_name.ToLower() == "mg/c" && Y_axis_name.ToLower() == "rpm")
-                        {
-                            
-                            try
-                            {
-                                if (open_loop != null)
-                                {
-                                    int airmassvalue = GetXaxisValue(e.Column.AbsoluteIndex);
-                                    int rpmvalue = GetYaxisValue(e.RowHandle);
-                                    if (open_loop.Length > 0)
-                                    {
-                                        int mapopenloop = GetOpenLoopValue(e.RowHandle);
-                                        if (mapopenloop > airmassvalue)
-                                        {
-                                            if (m_StandardFill == 0)
-                                            {
-
-                                            }
-                                            else if (m_StandardFill == 1)
-                                            {
-                                                Pen p = new Pen(Brushes.Black, 2);
-                                                e.Graphics.DrawRectangle(p, e.Bounds.X + 1, e.Bounds.Y + 1, e.Bounds.Width - 2, e.Bounds.Height - 2);
-                                                p.Dispose();
-                                            }
-                                            else
-                                            {
-                                                Point[] pnts = new Point[4];
-                                                pnts.SetValue(new Point(e.Bounds.X + e.Bounds.Width, e.Bounds.Y), 0);
-                                                pnts.SetValue(new Point(e.Bounds.X + e.Bounds.Width - (e.Bounds.Height / 2), e.Bounds.Y), 1);
-                                                pnts.SetValue(new Point(e.Bounds.X + e.Bounds.Width, e.Bounds.Y + (e.Bounds.Height / 2)), 2);
-                                                pnts.SetValue(new Point(e.Bounds.X + e.Bounds.Width, e.Bounds.Y), 3);
-                                                e.Graphics.FillPolygon(Brushes.SeaGreen, pnts, System.Drawing.Drawing2D.FillMode.Winding);
-                                            }             
-                                        }
-                                    }
-                                }
-                            }
-                            catch (Exception E)
-                            {
-                                Console.WriteLine(E.Message);
-                            }
-
-                        }
-                        if (!m_disablecolors)
-                        {
-                            SolidBrush sb = new SolidBrush(c);
-                            e.Graphics.FillRectangle(sb, e.Bounds);
+                            originalValue = m_map_original_content[byteOffset];
                         }
                     }
                 }
+
+                // Use IMapRenderingService for color calculation
+                Color cellColor = _mapRenderingService.CalculateCellColor(
+                    cellValue,
+                    m_MaxValueInTable,
+                    m_OnlineMode,
+                    m_isRedWhite,
+                    originalValue,
+                    m_isDeltaMode);
+
+                // Apply coloring if not disabled
+                if (!m_disablecolors)
+                {
+                    // Check if cell is selected to provide visual feedback for area selection
+                    // Verified: DataGridViewElementStates.Selected is the standard way to check selection in CellPainting
+                    if ((e.State & DataGridViewElementStates.Selected) == DataGridViewElementStates.Selected)
+                    {
+                        using (SolidBrush sb = new SolidBrush(theme.GridSelection))
+                        {
+                            e.Graphics.FillRectangle(sb, e.CellBounds);
+                        }
+                    }
+                    else
+                    {
+                        using (SolidBrush sb = new SolidBrush(cellColor))
+                        {
+                            e.Graphics.FillRectangle(sb, e.CellBounds);
+                        }
+                    }
+                }
+
+                // Use IMapRenderingService for unified value formatting and unit handling
+                string displayText = _mapRenderingService.FormatCellDisplayText(
+                    cellValue,
+                    CreateMapViewerState().Configuration,
+                    CreateMapViewerState().Metadata,
+                    m_issixteenbit,
+                    originalValue);
+
+                e.PaintContent(e.CellBounds);
+                
+                // Fix: 3D map view has 2 sets of values in each cell instead of only one
+                // The original code was likely calling e.PaintContent AND TextRenderer.DrawText
+                // Since we are handling painting manually (e.Handled = true), we should only use DrawText
+                // or let PaintContent handle it if we don't override the text.
+                // However, we need custom formatting, so we use DrawText.
+                
+                // Clear the background again to ensure no ghost text from PaintContent
+                using (SolidBrush sb = new SolidBrush(m_disablecolors ? Color.White : cellColor))
+                {
+                    e.Graphics.FillRectangle(sb, e.CellBounds);
+                }
+
+                // Enhance selection visibility with bold text and high contrast
+                bool isSelected = (e.State & DataGridViewElementStates.Selected) == DataGridViewElementStates.Selected;
+                Font textFont = e.CellStyle.Font;
+                Color textColor = e.CellStyle.ForeColor;
+
+                if (isSelected)
+                {
+                    // Use bold font and black text for selected cells to provide clear visual feedback
+                    textFont = new Font(e.CellStyle.Font, FontStyle.Bold);
+                    textColor = Color.Black;
+                }
+
+                TextRenderer.DrawText(e.Graphics, displayText, textFont, e.CellBounds, textColor, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+
+                // Clean up bold font if created
+                if (isSelected && textFont != e.CellStyle.Font)
+                {
+                    textFont.Dispose();
+                }
+
+                // Open Loop Indicator logic refactored to service
+                if (_mapRenderingService.ShouldShowOpenLoopIndicator(e.RowIndex, e.ColumnIndex, open_loop, x_axisvalues, y_axisvalues, m_xaxisUnits, m_yaxisUnits))
+                {
+                    if (m_StandardFill == 1)
+                    {
+                        using (Pen p = new Pen(Brushes.Black, 2))
+                        {
+                            e.Graphics.DrawRectangle(p, e.CellBounds.X + 1, e.CellBounds.Y + 1, e.CellBounds.Width - 2, e.CellBounds.Height - 2);
+                        }
+                    }
+                    else if (m_StandardFill > 1)
+                    {
+                        Point[] pnts = new Point[4];
+                        pnts[0] = new Point(e.CellBounds.X + e.CellBounds.Width, e.CellBounds.Y);
+                        pnts[1] = new Point(e.CellBounds.X + e.CellBounds.Width - (e.CellBounds.Height / 2), e.CellBounds.Y);
+                        pnts[2] = new Point(e.CellBounds.X + e.CellBounds.Width, e.CellBounds.Y + (e.CellBounds.Height / 2));
+                        pnts[3] = new Point(e.CellBounds.X + e.CellBounds.Width, e.CellBounds.Y);
+                        e.Graphics.FillPolygon(Brushes.SeaGreen, pnts, System.Drawing.Drawing2D.FillMode.Winding);
+                    }
+                }
+                // Real-time tracking highlight (Yellow) takes precedence over selection
                 if (m_selectedrowhandle >= 0 && m_selectedcolumnindex >= 0)
                 {
-                    if (e.RowHandle == m_selectedrowhandle && e.Column.AbsoluteIndex == m_selectedcolumnindex)
+                    if (e.RowIndex == m_selectedrowhandle && e.ColumnIndex == m_selectedcolumnindex)
                     {
-                        SolidBrush sbsb = new SolidBrush(Color.Yellow);
-                        e.Graphics.FillRectangle(sbsb, e.Bounds);
+                        using (SolidBrush sbsb = new SolidBrush(Color.Yellow))
+                        {
+                            e.Graphics.FillRectangle(sbsb, e.CellBounds);
+                        }
                     }
                 }
+                e.Handled = true;
             }
             catch (Exception E)
             {
@@ -2771,210 +1749,79 @@ namespace VAGSuite
             }
         }
 
-        private int GetOpenLoopValue(int index)
-        {
-            index = (y_axisvalues.Length - 1) - index;
-            //int retval = (int)open_loop[(open_loop.Length - e.RowHandle) - 1];
-            int retval = 0;
-            retval = Convert.ToInt32(open_loop.GetValue(index * 2));
-            retval *= 256;
-            retval += Convert.ToInt32(open_loop.GetValue((index * 2) + 1));
 
-            return retval;
-        }
-
-        private int GetXaxisValue(int index)
-        {
-            int retval = 0;
-            retval = (int)x_axisvalues.GetValue(index);
-            return retval;
-        }
-
-        private int GetYaxisValue(int index)
-        {
-            int retval = 0;
-            retval = (int)y_axisvalues.GetValue(index );
-            /*retval *= 256;
-            retval += (int)y_axisvalues.GetValue((index * 2) + 1);*/
-            return retval;
-        }
-
-        private void gridView1_RowUpdated(object sender, DevExpress.XtraGrid.Views.Base.RowObjectEventArgs e)
+        private void advancedDataGridView1_CellValueChanged(object sender, DataGridViewCellEventArgs e)
         {
             m_datasourceMutated = true;
             simpleButton2.Enabled = true;
-//            simpleButton3.Enabled = true;
+            simpleButton3.Enabled = true; // Enable the reset button when data is mutated
+            
+            // Update m_map_content with the latest data from the grid
+            m_map_content = GetDataFromGridView(m_isUpsideDown);
+            
+            // Push state to undo stack if this was a real edit (not just programmatic update)
+            byte[] preEditState = _undoRedoService.GetAndClearPreEditState();
+            if (preEditState != null)
+            {
+                _undoRedoService.PushState(preEditState, "Edit Cell");
+            }
+            
+            // Ensure components are updated with the new content
+            if (_chart3DComponent != null) _chart3DComponent.LoadData(CreateMapViewerState());
+            if (_chart2DComponent != null) _chart2DComponent.LoadData(m_map_content, m_map_length, CreateMapViewerState());
+
+            if (nChartControl1.Visible)
+            {
+                StartSurfaceChartUpdateTimer();
+            }
+            else if (nChartControl2.Visible)
+            {
+                if (m_TableWidth == 1)
+                {
+                    StartSingleLineGraphTimer();
+                }
+                else
+                {
+                    StartChartUpdateTimer();
+                }
+            }
         }
 
         private void simpleButton3_Click(object sender, EventArgs e)
         {
-            ShowTable(m_TableWidth, m_issixteenbit);
-            m_datasourceMutated = false;
-            //simpleButton2.Enabled = false;
-//            simpleButton3.Enabled = false;
+            // Restore original map content (Reset to Original functionality)
+            if (m_map_original_content != null)
+            {
+                m_map_content = (byte[])m_map_original_content.Clone();
+                ShowTable(m_TableWidth, m_issixteenbit);
+                m_datasourceMutated = false;
+                simpleButton2.Enabled = false;
+                simpleButton3.Enabled = false;
+                
+                // Clear undo/redo history when resetting to original
+                _undoRedoService.Clear();
+            }
         }
 
         private void simpleButton2_Click(object sender, EventArgs e)
         {
-            //if (m_isRAMViewer) return;
-            //else
-            //{
                 m_SaveChanges = true;
                 m_datasourceMutated = false;
                 CastSaveEvent();
-            //}
         }
 
         private byte[] GetDataFromGridView(bool upsidedown)
         {
-            byte[] retval = new byte[m_map_length];
             DataTable gdt = (DataTable)gridControl1.DataSource;
-            int cellcount = 0;
-            if (upsidedown)
-            {
-                for (int t = gdt.Rows.Count - 1; t >= 0; t -- )
-                {
-                    foreach (object o in gdt.Rows[t].ItemArray)
-                    {
-                        if (o != null)
-                        {
-                            if (o != DBNull.Value)
-                            {
-                                if (cellcount < retval.Length)
-                                {
-                                    if (m_issixteenbit)
-                                    {
-                                        // twee waarde toevoegen
-                                        Int32 cellvalue = 0;
-                                        string bstr1 = "0";
-                                        string bstr2 = "0";
-                                        //if (m_isHexMode)
-                                        if (m_viewtype == ViewType.Hexadecimal)
-                                        {
-                                            cellvalue = Convert.ToInt32(o.ToString(), 16);
-                                        }
-                                        else
-                                        {
-                                            cellvalue = Convert.ToInt32(o.ToString());
-                                        }
-                                        /*if (cellvalue < 0)
-                                        {
-                                            Console.WriteLine("value < 0");
-                                        }*/
-                                        bstr1 = cellvalue.ToString("X8").Substring(4, 2);
-                                        bstr2 = cellvalue.ToString("X8").Substring(6, 2);
-                                        retval.SetValue(Convert.ToByte(bstr1, 16), cellcount++);
-                                        retval.SetValue(Convert.ToByte(bstr2, 16), cellcount++);
-                                    }
-                                    else
-                                    {
-                                        //if (m_isHexMode)
-                                        if (m_viewtype == ViewType.Hexadecimal)
-                                        {
-                                            //double v = Convert.ToDouble(o);
-                                            int iv = Convert.ToInt32(o.ToString(), 16);//(int)Math.Floor(v);
-                                            retval.SetValue(Convert.ToByte(iv), cellcount++);
-                                        }
-                                        else
-                                        {
-                                            double v = Convert.ToDouble(o);
-                                            retval.SetValue(Convert.ToByte((int)Math.Floor(v)), cellcount++);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-            }
-            else
-            {
-
-                foreach (DataRow dr in gdt.Rows)
-                {
-                    foreach (object o in dr.ItemArray)
-                    {
-                        if (o != null)
-                        {
-                            if (o != DBNull.Value)
-                            {
-                                if (cellcount < retval.Length)
-                                {
-                                    if (m_issixteenbit)
-                                    {
-                                        // twee waarde toevoegen
-                                        Int32 cellvalue = 0;
-                                        string bstr1 = "0";
-                                        string bstr2 = "0";
-                                        //if (m_isHexMode)
-                                        if (m_viewtype == ViewType.Hexadecimal)
-                                        {
-                                            cellvalue = Convert.ToInt32(o.ToString(), 16);
-                                        }
-                                        else
-                                        {
-                                            cellvalue = Convert.ToInt32(o.ToString());
-                                        }
-                                        bstr1 = cellvalue.ToString("X8").Substring(4, 2);
-                                        bstr2 = cellvalue.ToString("X8").Substring(6, 2);
-                                        retval.SetValue(Convert.ToByte(bstr1, 16), cellcount++);
-                                        retval.SetValue(Convert.ToByte(bstr2, 16), cellcount++); 
-/*                                        bstr1 = cellvalue.ToString("X4").Substring(0, 2);
-                                        bstr2 = cellvalue.ToString("X4").Substring(2, 2);
-                                        retval.SetValue(Convert.ToByte(bstr1, 16), cellcount++);
-                                        retval.SetValue(Convert.ToByte(bstr2, 16), cellcount++);*/
-                                    }
-                                    else
-                                    {
-//                                        if (m_isHexMode)
-                                        if (m_viewtype == ViewType.Hexadecimal)
-                                        {
-                                            
-                                            //double v = Convert.ToDouble(o);
-                                            try
-                                            {
-                                                int iv = Convert.ToInt32(o.ToString(), 16);
-                                                //int iv = (int)Math.Floor(v);
-                                                retval.SetValue(Convert.ToByte(iv.ToString()), cellcount++);
-                                            }
-                                            catch (Exception cE)
-                                            {
-                                                Console.WriteLine(cE.Message);
-                                            }
-
-                                        }
-                                        else
-                                        {
-                                            
-                                            try
-                                            {
-                                                double v = Convert.ToDouble(o);
-                                                if (v >= 0)
-                                                {
-                                                    retval.SetValue(Convert.ToByte((int)Math.Floor(v)), cellcount++);
-                                                }
-                                            }
-                                            catch (Exception sE)
-                                            {
-                                                Console.WriteLine(sE.Message);
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            return retval;
+            if (gdt == null) return m_map_content;
+            MapViewerState state = CreateMapViewerState();
+            return _dataConversionService.ConvertFromDataTable(gdt, state.Data, state.Configuration, upsidedown);
         }
-
         private void CastSliderMoveEvent()
         {
             if (onSliderMove != null)
             {
-                onSliderMove(this, new SliderMoveEventArgs((int)trackBarControl1.EditValue, m_map_name, m_filename));
+                onSliderMove(this, new SliderMoveEventArgs((int)trackBarControl1.Value, m_map_name, m_filename));
             }
         }
 
@@ -3021,8 +1868,8 @@ namespace VAGSuite
             try
             {
                 m_prohibitcellchange = true;
-                gridView1.ClearSelection();
-                gridView1.SelectCell(rowhandle, gridView1.Columns[colindex]);
+                gridControl1.ClearSelection();
+                gridControl1.Rows[rowhandle].Cells[colindex].Selected = true;
                 m_prohibitcellchange = false;
             }
             catch (Exception E)
@@ -3033,35 +1880,9 @@ namespace VAGSuite
 
         public void SetSplitter(int panel1height, int panel2height, int splitdistance, bool panel1collapsed, bool panel2collapsed)
         {
-            try
-            {
-                m_prohibitsplitchange = true;
-                if (panel1collapsed)
-                {
-                    splitContainer1.Panel1Collapsed = true;
-                    splitContainer1.Panel2Collapsed = false;
-                }
-                else if (panel2collapsed)
-                {
-                    splitContainer1.Panel2Collapsed = true;
-                    splitContainer1.Panel1Collapsed = false;
-                }
-                else
-                {
-                    splitContainer1.Panel2Collapsed = false;
-                    splitContainer1.Panel1Collapsed = false;
-
-                    splitContainer1.SplitterDistance = splitdistance;
-                  //  splitContainer1.Panel1.Height = panel1height;
-                  //  splitContainer1.Panel2.Height = panel2height;
-                }
-
-                m_prohibitsplitchange = false;
-            }
-            catch (Exception E)
-            {
-                Console.WriteLine(E.Message);
-            }
+            // Splitter removed, logic adapted to TableLayoutPanel visibility
+            TableVisible = !panel1collapsed;
+            GraphVisible = !panel2collapsed;
         }
 
 
@@ -3073,8 +1894,6 @@ namespace VAGSuite
                 byte[] mutateddata = GetDataFromGridView(m_isUpsideDown);
                 onSymbolSave(this, new SaveSymbolEventArgs(m_map_address, m_map_length, mutateddata, m_map_name, Filename));
                 m_datasourceMutated = false;
-                //simpleButton2.Enabled = false;
-//                simpleButton3.Enabled = false;
             }
             else
             {
@@ -3085,19 +1904,7 @@ namespace VAGSuite
 
         private void CastSplitterMovedEvent()
         {
-            if (onSplitterMoved != null)
-            {
-                // haal eerst de data uit de tabel van de gridview
-                if (!m_prohibitsplitchange)
-                {
-                    onSplitterMoved(this, new SplitterMovedEventArgs(splitContainer1.Panel1.Height, splitContainer1.Panel2.Height,splitContainer1.SplitterDistance ,splitContainer1.Panel1Collapsed, splitContainer1.Panel2Collapsed, m_map_name));
-                }
-            }
-            else
-            {
-                Console.WriteLine("onSplitterMoved not registered!");
-            }
-
+            // Splitter removed
         }
 
 
@@ -3123,455 +1930,18 @@ namespace VAGSuite
 
         }
 
-        private void gridView1_CellValueChanged(object sender, DevExpress.XtraGrid.Views.Base.CellValueChangedEventArgs e)
+
+        private void StartSingleLineGraphTimer() => DebounceTimer(timer3);
+        private void StartChartUpdateTimer() => DebounceTimer(timer1);
+        private void StartSurfaceChartUpdateTimer() => DebounceTimer(timer2);
+
+        private void DebounceTimer(Timer timer)
         {
-            
-            m_datasourceMutated = true;
-            simpleButton2.Enabled = true;
-//            simpleButton3.Enabled = true;
-            if (nChartControl1.Visible)
-            {
-                StartSurfaceChartUpdateTimer();
-            }
-            else if (nChartControl2.Visible)
-            {
-                if (m_TableWidth == 1)
-                {
-                    StartSingleLineGraphTimer();
-                }
-                else
-                {
-                    StartChartUpdateTimer();
-                    //   UpdateChartControlSlice(GetDataFromGridView(false));
-                }
-            }
+            timer.Stop();
+            timer.Start();
         }
 
-        private void StartSingleLineGraphTimer()
-        {
-            timer3.Stop();
-            timer3.Start();
-        }
 
-        private void StartChartUpdateTimer()
-        {
-            timer1.Stop();
-            timer1.Start();
-        }
-
-        private void StartSurfaceChartUpdateTimer()
-        {
-            timer2.Stop();
-            timer2.Start();
-        }
-
-        private void gridView1_KeyDown(object sender, KeyEventArgs e)
-        {
-            
-            DevExpress.XtraGrid.Views.Base.GridCell[] cellcollection = gridView1.GetSelectedCells();
-            if (cellcollection.Length > 0)
-            {
-                if (e.KeyCode == Keys.Add)
-                {
-                    e.Handled = true;
-                    e.SuppressKeyPress = true;
-                    foreach (DevExpress.XtraGrid.Views.Base.GridCell gc in cellcollection)
-                    {
-                        //if (IsHexMode)
-                        if(m_viewtype == ViewType.Hexadecimal)
-                        {
-                            int value = Convert.ToInt32(gridView1.GetRowCellValue(gc.RowHandle, gc.Column).ToString(), 16);
-                            value++;
-                            if (value > m_MaxValueInTable) m_MaxValueInTable = value;
-                            if (m_issixteenbit)
-                            {
-                                if (value > 0xFFFF) value = 0xFFFF;
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString("X4"));
-                            }
-                            else
-                            {
-                                if (value > 0xFF) value = 0xFF;
-                                
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString("X2"));
-                            }
-                        }
-                        else
-                        {
-                            int value = Convert.ToInt32(gridView1.GetRowCellValue(gc.RowHandle, gc.Column).ToString());
-                            value++;
-                            if (value > m_MaxValueInTable) m_MaxValueInTable = value;
-                            if (m_issixteenbit)
-                            {
-                                if (value > 0xFFFF) value = 0xFFFF;
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString());
-                            }
-                            else
-                            {
-                                if (value > 0xFF) value = 0xFF;
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString());
-                            }
-
-                        }
-                    }
-                }
-                else if (e.KeyCode == Keys.Subtract)
-                {
-                    e.Handled = true;
-                    e.SuppressKeyPress = true;
-                    foreach (DevExpress.XtraGrid.Views.Base.GridCell gc in cellcollection)
-                    {
-                        //if (IsHexMode)
-                        if (m_viewtype == ViewType.Hexadecimal)
-                        {
-                            int value = Convert.ToInt32(gridView1.GetRowCellValue(gc.RowHandle, gc.Column).ToString(), 16);
-                            value--;
-                            if (!m_issixteenbit)
-                            {
-                                if (value < 0) value = 0;
-                            }
-                            if (m_issixteenbit)
-                            {
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString("X4"));
-                            }
-                            else
-                            {
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString("X2"));
-                            }
-                        }
-                        else
-                        {
-                            int value = Convert.ToInt32(gridView1.GetRowCellValue(gc.RowHandle, gc.Column).ToString());
-                            value--;
-                            if (!m_issixteenbit)
-                            {
-                                if (value < 0) value = 0;
-                            }
-                            if (m_issixteenbit)
-                            {
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString());
-                            }
-                            else
-                            {
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString());
-                            }
-
-                        }
-                    }
-                }
-                else if (e.KeyCode == Keys.PageUp)
-                {
-                    e.Handled = true;
-                    e.SuppressKeyPress = true;
-                    foreach (DevExpress.XtraGrid.Views.Base.GridCell gc in cellcollection)
-                    {
-                        //if (IsHexMode)
-                        if (m_viewtype == ViewType.Hexadecimal)
-                        {
-                            int value = Convert.ToInt32(gridView1.GetRowCellValue(gc.RowHandle, gc.Column).ToString(), 16);
-                            value += 0x10;
-                            if (value > m_MaxValueInTable) m_MaxValueInTable = value;
-                            if (m_issixteenbit)
-                            {
-                                if (value > 0xFFFF) value = 0xFFFF;
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString("X4"));
-                            }
-                            else
-                            {
-
-                                if (value > 0xFF) value = 0xFF;
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString("X2"));
-                            }
-                        }
-                        else
-                        {
-                            int value = Convert.ToInt32(gridView1.GetRowCellValue(gc.RowHandle, gc.Column).ToString());
-                            value+=10;
-                            if (value > m_MaxValueInTable) m_MaxValueInTable = value;
-                            if (m_issixteenbit)
-                            {
-                                if (value > 0xFFFF) value = 0xFFFF;
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString());
-                            }
-                            else
-                            {
-                                if (value > 0xFF) value = 0xFF;
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString());
-                            }
-
-                        }
-                    }
-                }
-                else if (e.KeyCode == Keys.PageDown)
-                {
-                    e.Handled = true;
-                    e.SuppressKeyPress = true;
-                    foreach (DevExpress.XtraGrid.Views.Base.GridCell gc in cellcollection)
-                    {
-                        //if (IsHexMode)
-                        if (m_viewtype == ViewType.Hexadecimal)
-                        {
-                            int value = Convert.ToInt32(gridView1.GetRowCellValue(gc.RowHandle, gc.Column).ToString(), 16);
-                            value-=0x10;
-                            if (!m_issixteenbit)
-                            {
-                                if (value < 0) value = 0;
-                            }
-                            if (m_issixteenbit)
-                            {
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString("X4"));
-                            }
-                            else
-                            {
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString("X2"));
-                            }
-                        }
-                        else
-                        {
-                            int value = Convert.ToInt32(gridView1.GetRowCellValue(gc.RowHandle, gc.Column).ToString());
-                            value-=10;
-                            if (!m_issixteenbit)
-                            {
-                                if (value < 0) value = 0;
-                            }
-                            if (m_issixteenbit)
-                            {
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString());
-                            }
-                            else
-                            {
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString());
-                            }
-
-                        }
-                    }
-                }
-                else if (e.KeyCode == Keys.Home)
-                {
-                    e.Handled = true;
-                    e.SuppressKeyPress = true;
-                    foreach (DevExpress.XtraGrid.Views.Base.GridCell gc in cellcollection)
-                    {
-                        //if (IsHexMode)
-                        if (m_viewtype == ViewType.Hexadecimal)
-                        {
-
-                            int value = 0xFFFF;
-                            if (m_issixteenbit)
-                            {
-                                value = 0xFFFF;
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString("X4"));
-                            }
-                            else
-                            {
-                                value = 0xFF;
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString("X2"));
-                            }
-                            if (value > m_MaxValueInTable) m_MaxValueInTable = value;
-
-                        }
-                        else
-                        {
-                            int value = 0xFFFF;
-                            if (m_issixteenbit)
-                            {
-                                value = 0xFFFF;
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString());
-                            }
-                            else
-                            {
-
-                                value = 0xFF;
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString());
-                            }
-                            if (value > m_MaxValueInTable) m_MaxValueInTable = value;
-
-                        }
-                    }
-                }
-                else if (e.KeyCode == Keys.End)
-                {
-                    e.Handled = true;
-                    e.SuppressKeyPress = true;
-                    foreach (DevExpress.XtraGrid.Views.Base.GridCell gc in cellcollection)
-                    {
-                        //if (IsHexMode)
-                        if (m_viewtype == ViewType.Hexadecimal)
-                        {
-                            int value = 0;
-                            if (m_issixteenbit)
-                            {
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString("X4"));
-                            }
-                            else
-                            {
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString("X2"));
-                            }
-                        }
-                        else
-                        {
-                            int value = 0;
-                            if (m_issixteenbit)
-                            {
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString());
-                            }
-                            else
-                            {
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString());
-                            }
-
-                        }
-                    }
-                }
-
-            }
-        }
-
-        private void gridView1_CustomDrawRowIndicator(object sender, DevExpress.XtraGrid.Views.Grid.RowIndicatorCustomDrawEventArgs e)
-        {
-            if (e.RowHandle >= 0)
-            {
-
-                //  e.Painter.DrawCaption(new DevExpress.Utils.Drawing.ObjectInfoArgs(new DevExpress.Utils.Drawing.GraphicsCache(e.Graphics)), "As waarde", this.Font, Brushes.MidnightBlue, e.Bounds, null);
-                // e.Cache.DrawString("As waarde", this.Font, Brushes.MidnightBlue, e.Bounds, new StringFormat());
-                try
-                {
-                    if (y_axisvalues.Length > 0)
-                    {
-                        if (y_axisvalues.Length > e.RowHandle)
-                        {
-                            string yvalue = y_axisvalues.GetValue((y_axisvalues.Length - 1) - e.RowHandle).ToString();
-                            if (!m_isUpsideDown)
-                            {
-                                // dan andere waarde nemen
-                                yvalue = y_axisvalues.GetValue(e.RowHandle).ToString();
-                            }
-                            if (m_viewtype == ViewType.Hexadecimal)
-                            {
-                                yvalue = Convert.ToInt32(/*y_axisvalues.GetValue(e.RowHandle)*/y_axisvalues.GetValue((y_axisvalues.Length - 1) - e.RowHandle)).ToString("X4");
-                            }
-                            else
-                            {
-                                yvalue = ConvertYAxisValue(yvalue);
-                            }
-                            //yvalue = (ConvertToDouble(yvalue) * m_Yaxiscorrectionfactor).ToString();
-                            Rectangle r = new Rectangle(e.Bounds.X + 1, e.Bounds.Y + 1, e.Bounds.Width - 2, e.Bounds.Height - 2);
-                            e.Graphics.DrawRectangle(Pens.LightSteelBlue, r);
-                            System.Drawing.Drawing2D.LinearGradientBrush gb = new System.Drawing.Drawing2D.LinearGradientBrush(e.Bounds, e.Appearance.BackColor2, e.Appearance.BackColor2, System.Drawing.Drawing2D.LinearGradientMode.Horizontal);
-                            e.Graphics.FillRectangle(gb, e.Bounds);
-                            e.Graphics.DrawString(yvalue, this.Font, Brushes.MidnightBlue, new PointF(e.Bounds.X + 4, e.Bounds.Y + 1 + (e.Bounds.Height - m_textheight) / 2));
-                            e.Handled = true;
-                        }
-                    }
-                }
-                catch (Exception E)
-                {
-                    Console.WriteLine(E.Message);
-                }
-            }
-            else
-            {
-                try
-                {
-                    //<GS-20120801>
-                    if (m_yaxisUnits.Length > 0 || m_xaxisUnits.Length > 0)
-                    {
-                        Font f = new Font(this.Font.FontFamily, 6);
-                        
-                        SizeF xsize = e.Graphics.MeasureString(m_xaxisUnits, f);
-                        SizeF ysize = e.Graphics.MeasureString(m_yaxisUnits, f);
-
-                        e.Graphics.DrawString(m_xaxisUnits, f, Brushes.Black, e.Bounds.X + e.Bounds.Width - xsize.Width - 1, e.Bounds.Y);
-
-                        e.Graphics.DrawString(m_yaxisUnits, f, Brushes.Black, e.Bounds.X + 1, e.Bounds.Y + e.Bounds.Height/2);
-                        
-                        //Console.WriteLine(e.RowHandle.ToString());
-                        //e.Graphics.FillRectangle(Brushes.Red, e.Bounds);
-                        e.Handled = true;
-                    }
-                }
-                catch (Exception)
-                {
-
-                }
-            }
-        }
-
-        private string ConvertYAxisValue(string currValue)
-        {
-            string retval = currValue.ToString();
-            if (m_Yaxiscorrectionfactor == 1) return currValue;
-            try
-            {
-                CultureInfo provider = CultureInfo.InvariantCulture;
-                provider = new CultureInfo("nl-NL");
-                float temp = (float)Convert.ToDouble(currValue, provider);
-                temp *= (float)m_Yaxiscorrectionfactor;
-                temp += (float)m_Yaxiscorrectionoffset;
-                retval = temp.ToString("F1");
-            }
-            catch (Exception E)
-            {
-                Console.WriteLine("MapViewer::ConvertYAxisValue: " + E.Message);
-            }
-            return retval;
-        }
-        private string ConvertXAxisValue(string currValue)
-        {
-            string retval = currValue.ToString();
-            if (m_Xaxiscorrectionfactor == 1) return currValue;
-            try
-            {
-                CultureInfo provider = CultureInfo.InvariantCulture;
-                provider = new CultureInfo("nl-NL");
-                float temp = (float)Convert.ToDouble(currValue, provider);
-                temp *= (float)m_Xaxiscorrectionfactor;
-                temp += (float)m_Xaxiscorrectionoffset;
-
-                retval = temp.ToString("F2");
-            }
-            catch (Exception E)
-            {
-                Console.WriteLine("MapViewer::ConvertXAxisValue: " + E.Message);
-            }
-            return retval;
-        }
-
-        private void gridView1_CustomDrawColumnHeader(object sender, DevExpress.XtraGrid.Views.Grid.ColumnHeaderCustomDrawEventArgs e)
-        {
-            try
-            {
-                if (x_axisvalues.Length > 0)
-                {
-                    if (e.Column != null)
-                    {
-                        if (x_axisvalues.Length > e.Column.VisibleIndex)
-                        {
-                            string xvalue = x_axisvalues.GetValue(e.Column.VisibleIndex).ToString();
-                            if (m_viewtype == ViewType.Hexadecimal)
-                            {
-                                xvalue = Convert.ToInt32(x_axisvalues.GetValue(e.Column.VisibleIndex)).ToString(m_xformatstringforhex);
-                            }
-                            else
-                            {
-                                xvalue = ConvertXAxisValue(xvalue);
-                            } 
-                            Rectangle r = new Rectangle(e.Bounds.X + 1, e.Bounds.Y + 1, e.Bounds.Width - 2, e.Bounds.Height - 2);
-                            e.Graphics.DrawRectangle(Pens.LightSteelBlue, r);
-                            System.Drawing.Drawing2D.LinearGradientBrush gb = new System.Drawing.Drawing2D.LinearGradientBrush(e.Bounds, e.Appearance.BackColor2, e.Appearance.BackColor2, System.Drawing.Drawing2D.LinearGradientMode.Horizontal);
-                            e.Graphics.FillRectangle(gb, e.Bounds);
-                            //e.Graphics.DrawString(xvalue, this.Font, Brushes.MidnightBlue, r);
-                            e.Graphics.DrawString(xvalue, this.Font, Brushes.MidnightBlue, new PointF(e.Bounds.X + 3, e.Bounds.Y + 1 + (e.Bounds.Height - m_textheight) / 2));
-                            e.Handled = true;
-                        }
-                    }
-                }
-            }
-            catch (Exception E)
-            {
-                Console.WriteLine(E.Message);
-            }
-
-        }
 
 
         internal void ReShowTable()
@@ -3590,71 +1960,17 @@ namespace VAGSuite
             {
                 if (m_TableWidth > 1)
                 {
-                    UpdateChartControlSlice(GetDataFromGridView(false));
-                    _sp_dragging = null;
+                    UpdateChartControlSlice(GetDataFromGridView(m_isUpsideDown));
                     timer4.Enabled = false;
                     CastSliderMoveEvent();
                 }
             }
         }
 
-        private void chartControl1_CustomDrawSeriesPoint(object sender, CustomDrawSeriesPointEventArgs e)
-        {
-            
-        }
-
-        private void chartControl1_ObjectHotTracked(object sender, HotTrackEventArgs e)
-        {
-            if (e.Object is Series)
-            {
-                Series s = (Series)e.Object;
-                if (e.AdditionalObject is SeriesPoint)
-                {
-                    SeriesPoint sp = (SeriesPoint)e.AdditionalObject;
-                    _sp_dragging = (SeriesPoint)e.AdditionalObject;
-                    //timer4.Enabled = true;
-                    // alleen hier selecteren, niet meer blinken
-                    if (_sp_dragging != null)
-                    {
-                        string yaxisvalue = _sp_dragging.Argument;
-                        int rowhandle = GetRowForAxisValue(yaxisvalue);
-                        if (m_TableWidth == 1)
-                        {
-                            // single column graph.. 
-                            int numberofrows = m_map_length;
-                            if (m_issixteenbit) numberofrows /= 2;
-                            rowhandle = (numberofrows - 1) - Convert.ToInt32(yaxisvalue);
-                        }
-                        if (rowhandle != -1)
-                        {
-                            gridView1.ClearSelection();
-                            gridView1.SelectCell(rowhandle, gridView1.Columns[(int)trackBarControl1.Value]);
-                        }
-                    }
-
-                    string detailline = Y_axis_name + ": " + sp.Argument + Environment.NewLine + Z_axis_name + ": " + sp.Values[0].ToString();
-                    if (m_map_name.StartsWith("Ign_map_0!") || m_map_name.StartsWith("Ign_map_4!")) detailline += " \u00b0";// +"C";
-                    toolTipController1.ShowHint(detailline, "Details", Cursor.Position);
-                }
-            }
-            else
-            {
-                toolTipController1.HideHint();
-                
-            }
-
-        }
 
         private void chartControl1_MouseDoubleClick(object sender, MouseEventArgs e)
         {
-           /* object[] objs = chartControl1.HitTest(e.X, e.Y);
-            foreach (object o in objs)
-            {
-                Console.WriteLine("Double clicked: " + o.ToString());
-            }*/
         }
-
-        private SeriesPoint _sp_dragging;
 
         private void chartControl1_MouseDown(object sender, MouseEventArgs e)
         {
@@ -3664,49 +1980,19 @@ namespace VAGSuite
                 timer4.Enabled = true;
                 _mouse_drag_x = e.X;
                 _mouse_drag_y = e.Y;
-                toolTipController1.HideHint();
+                TooltipService.Hide();
             }
         }
 
         private void timer1_Tick(object sender, EventArgs e)
         {
-            UpdateChartControlSlice(GetDataFromGridView(false));
+            UpdateChartControlSlice(m_map_content);
             timer1.Enabled = false;
         }
 
         private void timer3_Tick(object sender, EventArgs e)
         {
-            UpdateChartControlSlice(GetDataFromGridView(false));
-
-           /* DataTable chartdt = new DataTable();
-            chartdt.Columns.Add("X", Type.GetType("System.Double"));
-            chartdt.Columns.Add("Y", Type.GetType("System.Double"));
-            double valcount = 0;
-            byte[] content = GetDataFromGridView(false);
-            if (m_issixteenbit)
-            {
-                for (int t = 0; t < content.Length; t += 2)
-                {
-                    double value = Convert.ToDouble(content.GetValue((content.Length - 1) - (t + 1))) * 256;
-                    value += Convert.ToDouble(content.GetValue((content.Length - 1) - (t)));
-                    chartdt.Rows.Add(valcount++, value);
-                }
-            }
-            else
-            {
-                for (int t = 0; t < m_map_length; t++)
-                {
-                    double value = Convert.ToDouble(content.GetValue((content.Length - 1) - t));
-                    chartdt.Rows.Add(valcount++, value);
-                }
-            }
-            chartControl1.DataSource = chartdt;
-            string[] datamembers = new string[1];
-            chartControl1.Series[0].ValueDataMembers.Clear();
-            datamembers.SetValue("Y", 0);
-            chartControl1.Series[0].ValueDataMembers.AddRange(datamembers);
-            chartControl1.Series[0].ArgumentDataMember = "X";
-            chartControl1.Invalidate();*/
+            Update2DChartWithComponent(m_map_content);
             timer3.Enabled = false;
         }
 
@@ -3725,15 +2011,13 @@ namespace VAGSuite
 
         private void timer2_Tick(object sender, EventArgs e)
         {
-            RefreshMeshGraph();
-
             timer2.Enabled = false;
+            RefreshMeshGraph();
         }
 
         public void SetSelectedTabPageIndex(int tabpageindex)
         {
-            xtraTabControl1.SelectedTabPageIndex = tabpageindex;
-            Invalidate();
+            // Tabs removed, ignore
         }
 
         private void CastViewTypeChangedEvent()
@@ -3749,186 +2033,100 @@ namespace VAGSuite
         {
             if (onGraphSelectionChanged != null)
             {
-                onGraphSelectionChanged(this, new GraphSelectionChangedEventArgs(xtraTabControl1.SelectedTabPageIndex, m_map_name));
+                onGraphSelectionChanged(this, new GraphSelectionChangedEventArgs(0, m_map_name));
             }
         }
 
-        private void xtraTabControl1_SelectedPageChanged(object sender, DevExpress.XtraTab.TabPageChangedEventArgs e)
-        {
-            if (xtraTabControl1.SelectedTabPage == xtraTabPage1)
-            {
-                // 3d graph
-                Console.WriteLine("RefreshMeshGraph on tabindex changed");
+        // xtraTabControl1_SelectedPageChanged removed as tabs are gone
 
-                RefreshMeshGraph();
-            }
-            else
-            {
-                UpdateChartControlSlice(GetDataFromGridView(false));
-            }
-            CastGraphSelectionChangedEvent();
-        }
-
-        private void chartControl1_CustomDrawSeries(object sender, CustomDrawSeriesEventArgs e)
-        {
-            
-        }
 
         private void chartControl1_MouseUp(object sender, MouseEventArgs e)
         {
             m_isDragging = false;
-            _sp_dragging = null;
             timer4.Enabled = false;
         }
 
-        private int GetRowForAxisValue(string axisvalue)
-        {
-            int retval = -1;
-            for (int t = 0; t < y_axisvalues.Length; t++)
-            {
-                if (y_axisvalues.GetValue(t).ToString() == axisvalue)
-                {
-                    retval = (y_axisvalues.Length - 1) - t;
-                }
-            }
-            return retval;
-        }
-
-        private void SetDataValueInMap(string yaxisvalue, double datavalue)
-        {
-            int rowhandle = GetRowForAxisValue(yaxisvalue);
-            if (m_TableWidth == 1)
-            {
-                // single column graph.. 
-                int numberofrows = m_map_length;
-                if (m_issixteenbit) numberofrows /= 2;
-                rowhandle = (numberofrows -1)- Convert.ToInt32(yaxisvalue);
-            }
-            if (rowhandle != -1)
-            {
-                double newvalue = (datavalue - correction_offset) * (1/correction_factor);
-                if (newvalue >= 0)
-                {
-                    gridView1.SetRowCellValue(rowhandle, gridView1.Columns[(int)trackBarControl1.Value], Math.Round(newvalue));
-                }
-            }
-            
-        }
 
         private void chartControl1_MouseMove(object sender, MouseEventArgs e)
         {
-            /*if (m_isDragging)
-            {
-                int delta_y = e.Y - _mouse_drag_y;
-                if (Math.Abs(delta_y) > 0)//be able to hover!
-                {
-                    _mouse_drag_y = e.Y;
-                    _mouse_drag_x = e.X;
-
-                    
-                    double yaxissize = (double)((XYDiagram)chartControl1.Diagram).AxisY.Range.MaxValue - (double)((XYDiagram)chartControl1.Diagram).AxisY.Range.MinValue;
-
-                    double yaxissizepxls = chartControl1.Height - (((XYDiagram)chartControl1.Diagram).Padding.Top + ((XYDiagram)chartControl1.Diagram).Padding.Bottom) - (chartControl1.Margin.Top + chartControl1.Margin.Bottom);
-                    yaxissizepxls -= 64;//(yaxissizepxls / 6);
-                    //chartControl1.d
-                    double deltavalue = delta_y * (yaxissize / yaxissizepxls);
-                    //deltavalue -= correction_offset;
-                    //deltavalue *= 1 / correction_factor;
-                    //Console.WriteLine("Delta: " + deltavalue.ToString());
-                    if (_sp_dragging != null)
-                    {
-                        double curval = Convert.ToDouble(_sp_dragging.Values.GetValue(0));
-                        double newvalue = (curval - deltavalue);
-                        // if (newvalue < 0) newvalue = 0;
-                        //Console.WriteLine("Current: " + curval.ToString() + " delta: " + deltavalue.ToString() + " new: " + newvalue.ToString());
-                        _sp_dragging.Values.SetValue(newvalue, 0);
-                        DataTable dt = (DataTable)chartControl1.DataSource;
-                        foreach (DataRow dr in dt.Rows)
-                        {
-                            if (dr[0].ToString() == _sp_dragging.Argument)
-                            {
-                                dr[1] = newvalue;
-                                // zet ook de betreffende waarde in de tabel!
-                                SetDataValueInMap(_sp_dragging.Argument, newvalue);
-                                //Console.WriteLine("Written: " + _sp_dragging.Argument + " : " + newvalue);
-                                //sp.Values.SetValue(curval - 1, 0);
-                                //chartControl1.Invalidate();
-                            }
-                        }
-
-                    }
-                }
-            }*/
         }
 
 
-        private void groupControl1_DoubleClick(object sender, EventArgs e)
-        {
-            gridView1.OptionsView.AllowCellMerge = !gridView1.OptionsView.AllowCellMerge;
-        }
 
         private void simpleButton7_Click(object sender, EventArgs e)
         {
-            nChartControl1.Charts[0].Projection.Zoom += 5;
-            nChartControl1.Refresh();
-            CastSurfaceGraphChangedEventEx(nChartControl1.Charts[0].Projection.XDepth, nChartControl1.Charts[0].Projection.YDepth, nChartControl1.Charts[0].Projection.Zoom, nChartControl1.Charts[0].Projection.Rotation, nChartControl1.Charts[0].Projection.Elevation);
-
+            // Zoom In: increase zoom value (decreases camera distance)
+            if (_chart3DComponent != null)
+            {
+                float rotation, elevation, zoom;
+                _chart3DComponent.GetView(out rotation, out elevation, out zoom);
+                zoom *= 1.15f;
+                // Clamp zoom between 0.5 and 5.0 (verified from Chart3DComponent line 308)
+                zoom = Math.Max(0.5f, Math.Min(5.0f, zoom));
+                _chart3DComponent.SetView(rotation, elevation, zoom);
+            }
         }
 
         private void simpleButton6_Click(object sender, EventArgs e)
         {
-            nChartControl1.Charts[0].Projection.Zoom -= 5;
-            nChartControl1.Refresh();
-            CastSurfaceGraphChangedEventEx(nChartControl1.Charts[0].Projection.XDepth, nChartControl1.Charts[0].Projection.YDepth, nChartControl1.Charts[0].Projection.Zoom, nChartControl1.Charts[0].Projection.Rotation, nChartControl1.Charts[0].Projection.Elevation);
+            // Zoom Out: decrease zoom value (increases camera distance)
+            if (_chart3DComponent != null)
+            {
+                float rotation, elevation, zoom;
+                _chart3DComponent.GetView(out rotation, out elevation, out zoom);
+                zoom *= 0.85f;
+                // Clamp zoom between 0.5 and 5.0 (verified from Chart3DComponent line 308)
+                zoom = Math.Max(0.5f, Math.Min(5.0f, zoom));
+                _chart3DComponent.SetView(rotation, elevation, zoom);
+            }
         }
 
         private void simpleButton4_Click(object sender, EventArgs e)
         {
-            nChartControl1.Charts[0].Projection.Rotation += 5;
-            nChartControl1.Refresh();
-            CastSurfaceGraphChangedEventEx(nChartControl1.Charts[0].Projection.XDepth, nChartControl1.Charts[0].Projection.YDepth, nChartControl1.Charts[0].Projection.Zoom, nChartControl1.Charts[0].Projection.Rotation, nChartControl1.Charts[0].Projection.Elevation);
+            // Rotate Left: decrease rotation by 15 degrees
+            if (_chart3DComponent != null)
+            {
+                float rotation, elevation, zoom;
+                _chart3DComponent.GetView(out rotation, out elevation, out zoom);
+                rotation -= 15f; // Rotate counter-clockwise
+                _chart3DComponent.SetView(rotation, elevation, zoom);
+            }
         }
 
         private void simpleButton5_Click(object sender, EventArgs e)
         {
-            nChartControl1.Charts[0].Projection.Rotation -= 5;
-            nChartControl1.Refresh();
-            CastSurfaceGraphChangedEventEx(nChartControl1.Charts[0].Projection.XDepth, nChartControl1.Charts[0].Projection.YDepth, nChartControl1.Charts[0].Projection.Zoom, nChartControl1.Charts[0].Projection.Rotation, nChartControl1.Charts[0].Projection.Elevation);
-        }
-
-        private void gridView1_SelectionChanged(object sender, DevExpress.Data.SelectionChangedEventArgs e)
-        {
-           /* DevExpress.XtraGrid.Views.Base.GridCell[] cellcollection = gridView1.GetSelectedCells();
-            if (cellcollection.Length == 1)
+            // Rotate Right: increase rotation by 15 degrees
+            if (_chart3DComponent != null)
             {
-                gridView1.ShowEditor();
-            }*/            
+                float rotation, elevation, zoom;
+                _chart3DComponent.GetView(out rotation, out elevation, out zoom);
+                rotation += 15f; // Rotate clockwise
+                _chart3DComponent.SetView(rotation, elevation, zoom);
+            }
         }
 
-        private void gridView1_CustomRowCellEdit(object sender, DevExpress.XtraGrid.Views.Grid.CustomRowCellEditEventArgs e)
+        private void gridView1_SelectionChanged(object sender, EventArgs e)
         {
-             /*DevExpress.XtraGrid.Views.Base.GridCell[] cellcollection = gridView1.GetSelectedCells();
-             if (cellcollection.Length == 1)
-             {
-                 e.RepositoryItem = MapViewerCellEdit;
-             }
-             else
-             {
-                 e.RepositoryItem = null;
-             }*/
         }
 
         private void MapViewerCellEdit_KeyDown(object sender, KeyEventArgs e)
         {
-            if (sender is TextEdit)
+            if (sender is KryptonTextBox)
             {
-                TextEdit txtedit = (TextEdit)sender;
+                KryptonTextBox txtedit = (KryptonTextBox)sender;
+                
+                // Capture state before increment/decrement operations
+                bool isIncrementOrDecrement = (e.KeyCode == Keys.Add || e.KeyCode == Keys.Subtract);
+                if (isIncrementOrDecrement && _preEditState == null)
+                {
+                    _preEditState = GetDataFromGridView(m_isUpsideDown);
+                }
+                
                 if (e.KeyCode == Keys.Add)
                 {
                     e.SuppressKeyPress = true;
                     e.Handled = true;
 
-                    //if (IsHexMode)
                     if (m_viewtype == ViewType.Hexadecimal)
                     {
                         int value = Convert.ToInt32(txtedit.Text, 16);
@@ -3969,7 +2167,6 @@ namespace VAGSuite
                 {
                     e.SuppressKeyPress = true;
                     e.Handled = true;
-                    //if (IsHexMode)
                     if (m_viewtype == ViewType.Hexadecimal)
                     {
                         int value = Convert.ToInt32(txtedit.Text, 16);
@@ -4001,154 +2198,6 @@ namespace VAGSuite
                     }
 
                 }
-                /*else if (e.KeyCode == Keys.PageUp)
-                {
-                    e.Handled = true;
-                    foreach (DevExpress.XtraGrid.Views.Base.GridCell gc in cellcollection)
-                    {
-                        if (IsHexMode)
-                        {
-                            int value = Convert.ToInt32(gridView1.GetRowCellValue(gc.RowHandle, gc.Column).ToString(), 16);
-                            value += 0x10;
-                            if (value > m_MaxValueInTable) m_MaxValueInTable = value;
-                            if (m_issixteenbit)
-                            {
-                                if (value > 0xFFFF) value = 0xFFFF;
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString("X4"));
-                            }
-                            else
-                            {
-                                if (value > 0xFF) value = 0xFF;
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString("X2"));
-                            }
-                        }
-                        else
-                        {
-                            int value = Convert.ToInt32(gridView1.GetRowCellValue(gc.RowHandle, gc.Column).ToString());
-                            value += 10;
-                            if (value > m_MaxValueInTable) m_MaxValueInTable = value;
-                            if (m_issixteenbit)
-                            {
-                                if (value > 0xFFFF) value = 0xFFFF;
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString());
-                            }
-                            else
-                            {
-                                if (value > 0xFF) value = 0xFF;
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString());
-                            }
-
-                        }
-                    }
-                }
-                else if (e.KeyCode == Keys.PageDown)
-                {
-                    e.Handled = true;
-                    foreach (DevExpress.XtraGrid.Views.Base.GridCell gc in cellcollection)
-                    {
-                        if (IsHexMode)
-                        {
-                            int value = Convert.ToInt32(gridView1.GetRowCellValue(gc.RowHandle, gc.Column).ToString(), 16);
-                            value -= 0x10;
-                            if (value < 0) value = 0;
-                            if (m_issixteenbit)
-                            {
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString("X4"));
-                            }
-                            else
-                            {
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString("X2"));
-                            }
-                        }
-                        else
-                        {
-                            int value = Convert.ToInt32(gridView1.GetRowCellValue(gc.RowHandle, gc.Column).ToString());
-                            value -= 10;
-                            if (value < 0) value = 0;
-                            if (m_issixteenbit)
-                            {
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString());
-                            }
-                            else
-                            {
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString());
-                            }
-
-                        }
-                    }
-                }
-                else if (e.KeyCode == Keys.Home)
-                {
-                    e.Handled = true;
-                    foreach (DevExpress.XtraGrid.Views.Base.GridCell gc in cellcollection)
-                    {
-                        if (IsHexMode)
-                        {
-
-                            int value = 0xFFFF;
-                            if (m_issixteenbit)
-                            {
-                                value = 0xFFFF;
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString("X4"));
-                            }
-                            else
-                            {
-                                value = 0xFF;
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString("X2"));
-                            }
-                            if (value > m_MaxValueInTable) m_MaxValueInTable = value;
-
-                        }
-                        else
-                        {
-                            int value = 0xFFFF;
-                            if (m_issixteenbit)
-                            {
-                                value = 0xFFFF;
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString());
-                            }
-                            else
-                            {
-                                value = 0xFF;
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString());
-                            }
-                            if (value > m_MaxValueInTable) m_MaxValueInTable = value;
-
-                        }
-                    }
-                }
-                else if (e.KeyCode == Keys.End)
-                {
-                    e.Handled = true;
-                    foreach (DevExpress.XtraGrid.Views.Base.GridCell gc in cellcollection)
-                    {
-                        if (IsHexMode)
-                        {
-                            int value = 0;
-                            if (m_issixteenbit)
-                            {
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString("X4"));
-                            }
-                            else
-                            {
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString("X2"));
-                            }
-                        }
-                        else
-                        {
-                            int value = 0;
-                            if (m_issixteenbit)
-                            {
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString());
-                            }
-                            else
-                            {
-                                gridView1.SetRowCellValue(gc.RowHandle, gc.Column, value.ToString());
-                            }
-
-                        }
-                    }
-                }*/
             }
 
         }
@@ -4157,49 +2206,43 @@ namespace VAGSuite
         {
             try
             {
-                DevExpress.XtraGrid.Views.Base.GridCell[] cellcollection = gridView1.GetSelectedCells();
-                CellHelperCollection chc = new CellHelperCollection();
-                foreach (DevExpress.XtraGrid.Views.Base.GridCell gc in cellcollection)
+                DataGridViewSelectedCellCollection cellcollection = gridControl1.SelectedCells;
+                
+                // Prepare cells array in format expected by ClipboardService: [colIndex, rowHandle, value, ...]
+                object[] cells = new object[cellcollection.Count * 3];
+                for (int i = 0; i < cellcollection.Count; i++)
                 {
-                    CellHelper ch = new CellHelper();
-                    ch.Rowhandle = gc.RowHandle;
-                    ch.Columnindex = gc.Column.AbsoluteIndex;
-                    object o = gridView1.GetRowCellValue(gc.RowHandle, gc.Column);
-                    if (m_viewtype == ViewType.Hexadecimal)
-                    {
-                        ch.Value = Convert.ToInt32(o.ToString(), 16);
-                    }
-                    else
-                    {
-                        ch.Value = Convert.ToInt32(o);
-                    }
-                    chc.Add(ch);
+                    DataGridViewCell gc = cellcollection[i];
+                    int colIndex = gc.ColumnIndex;
+                    int rowHandle = gc.RowIndex;
+                    object o = gc.Value;
+                    int value = _dataConversionService.ParseValue(o?.ToString() ?? "0", m_viewtype);
+                    
+                    cells[i * 3] = colIndex;
+                    cells[i * 3 + 1] = rowHandle;
+                    cells[i * 3 + 2] = value;
                 }
-                string serialized = ((int)m_viewtype).ToString();//string.Empty;
-                foreach (CellHelper ch in chc)
-                {
-                    serialized += ch.Columnindex.ToString() + ":" + ch.Rowhandle.ToString() + ":" + ch.Value.ToString() + ":~";
-                }
-
-                Clipboard.SetText(serialized);
+                
+                // Use the refactored ClipboardService
+                _clipboardService.CopySelection(cells, m_viewtype);
             }
             catch (Exception E)
             {
-                Console.WriteLine(E.Message);
+                Console.WriteLine("CopySelectionToClipboard: " + E.Message);
             }
         }
 
         private void CopyMapToClipboard()
         {
-            gridView1.SelectAll();
+            gridControl1.SelectAll();
             CopySelectionToClipboard();
-            gridView1.ClearSelection();
+            gridControl1.ClearSelection();
         }
 
         private void copySelectedCellsToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            DevExpress.XtraGrid.Views.Base.GridCell[] cellcollection = gridView1.GetSelectedCells();
-            if (cellcollection.Length > 0)
+            DataGridViewSelectedCellCollection cellcollection = gridControl1.SelectedCells;
+            if (cellcollection.Count > 0)
             {
                 CopySelectionToClipboard();
             }
@@ -4214,79 +2257,36 @@ namespace VAGSuite
 
         private void atCurrentlySelectedLocationToolStripMenuItem_Click(object sender, EventArgs e)
         {
-           // Clipboard.ContainsData("System.Object");
-            DevExpress.XtraGrid.Views.Base.GridCell[] cellcollection = gridView1.GetSelectedCells();
-            if (cellcollection.Length >= 1)
+            DataGridViewSelectedCellCollection cellcollection = gridControl1.SelectedCells;
+            if (cellcollection.Count >= 1)
             {
                 try
                 {
-                    int rowhandlefrom = cellcollection[0].RowHandle;
-                    int colindexfrom = cellcollection[0].Column.AbsoluteIndex;
-                    int originalrowoffset = -1;
-                    int originalcolumnoffset = -1;
-                    if (Clipboard.ContainsText())
+                    // Capture state before paste for undo
+                    byte[] currentState = GetDataFromGridView(m_isUpsideDown);
+                    
+                    int rowhandlefrom = cellcollection[0].RowIndex;
+                    int colindexfrom = cellcollection[0].ColumnIndex;
+                    
+                    // Prepare target cells array for ClipboardService
+                    object[] targetCells = new object[3];
+                    targetCells[0] = rowhandlefrom;
+                    targetCells[1] = colindexfrom;
+                    targetCells[2] = new System.Collections.Generic.List<PasteCellInfo>();
+                    
+                    // Use the refactored ClipboardService
+                    _clipboardService.PasteAtCurrentLocation(targetCells, m_viewtype);
+                    
+                    // Apply the paste results
+                    var pasteList = (System.Collections.Generic.List<PasteCellInfo>)targetCells[2];
+                    foreach (var pasteInfo in pasteList)
                     {
-                        string serialized = Clipboard.GetText();
-                        //   Console.WriteLine(serialized);
-                        int viewtypeinclipboard = Convert.ToInt32(serialized.Substring(0, 1));
-                        ViewType vtclip = (ViewType)viewtypeinclipboard;
-                        serialized = serialized.Substring(1);
-                        char[] sep = new char[1];
-                        sep.SetValue('~', 0);
-                        string[] cells = serialized.Split(sep);
-                        foreach (string cell in cells)
-                        {
-                            char[] sep2 = new char[1];
-                            sep2.SetValue(':', 0);
-                            string[] vals = cell.Split(sep2);
-                            if (vals.Length >= 3)
-                            {
-
-                                int rowhandle = Convert.ToInt32(vals.GetValue(1));
-                                int colindex = Convert.ToInt32(vals.GetValue(0));
-                                int ivalue = 0;
-                                double dvalue = 0;
-                                if (vtclip == ViewType.Hexadecimal)
-                                {
-                                    ivalue = Convert.ToInt32(vals.GetValue(2).ToString());
-                                    dvalue = ivalue;
-                                }
-                                else if (vtclip == ViewType.Decimal)
-                                {
-                                    ivalue = Convert.ToInt32(vals.GetValue(2));
-                                    dvalue = ivalue;
-                                }
-                                else if (vtclip == ViewType.Easy )
-                                {
-                                    dvalue = Convert.ToDouble(vals.GetValue(2));
-                                }
-
-                                if (originalrowoffset == -1) originalrowoffset = rowhandle;
-                                if (originalcolumnoffset == -1) originalcolumnoffset = colindex;
-                                if (rowhandle >= 0 && colindex >= 0)
-                                {
-                                    try
-                                    {
-                                        if (vtclip == ViewType.Hexadecimal)
-                                        {
-                                            //gridView1.SetRowCellValue(rowhandle, gridView1.Columns[colindex], ivalue.ToString("X"));
-                                            gridView1.SetRowCellValue(rowhandlefrom + (rowhandle - originalrowoffset), gridView1.Columns[colindexfrom + (colindex - originalcolumnoffset)], ivalue.ToString("X"));
-                                        }
-                                        else
-                                        {
-                                            gridView1.SetRowCellValue(rowhandlefrom + (rowhandle - originalrowoffset), gridView1.Columns[colindexfrom + (colindex - originalcolumnoffset)], dvalue);
-                                        }
-
-                                    }
-                                    catch (Exception E)
-                                    {
-                                        Console.WriteLine(E.Message);
-                                    }
-                                }
-                            }
-
-                        }
+                        int val = _dataConversionService.ParseValue(pasteInfo.Value.ToString(), m_viewtype);
+                        gridControl1.Rows[pasteInfo.Row].Cells[pasteInfo.Column].Value = _dataConversionService.FormatValue(val, m_viewtype, m_issixteenbit);
                     }
+                    
+                    // Push state to undo stack after paste
+                    _undoRedoService.PushState(currentState, "Paste");
                 }
                 catch (Exception pasteE)
                 {
@@ -4297,87 +2297,37 @@ namespace VAGSuite
 
         private void inOrgininalPositionToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            if (Clipboard.ContainsText())
+            // Capture state before paste for undo
+            byte[] currentState = GetDataFromGridView(m_isUpsideDown);
+            
+            // Use the refactored ClipboardService
+            object[] targetCells = new object[3];
+            targetCells[0] = 0;
+            targetCells[1] = 0;
+            targetCells[2] = new System.Collections.Generic.List<PasteCellInfo>();
+            
+            _clipboardService.PasteAtOriginalPosition(targetCells, m_viewtype);
+            
+            // Apply the paste results
+            var pasteList = (System.Collections.Generic.List<PasteCellInfo>)targetCells[2];
+            foreach (var pasteInfo in pasteList)
             {
-                string serialized = Clipboard.GetText();
-                try
-                {
-                    //   Console.WriteLine(serialized);
-                    int viewtypeinclipboard = Convert.ToInt32(serialized.Substring(0, 1));
-                    ViewType vtclip = (ViewType)viewtypeinclipboard;
-                    serialized = serialized.Substring(1);
-
-                    char[] sep = new char[1];
-                    sep.SetValue('~', 0);
-                    string[] cells = serialized.Split(sep);
-                    foreach (string cell in cells)
-                    {
-                        char[] sep2 = new char[1];
-                        sep2.SetValue(':', 0);
-                        string[] vals = cell.Split(sep2);
-                        if (vals.Length >= 3)
-                        {
-                            int rowhandle = Convert.ToInt32(vals.GetValue(1));
-                            int colindex = Convert.ToInt32(vals.GetValue(0));
-                            //int value = Convert.ToInt32(vals.GetValue(2));
-                            int ivalue = 0;
-                            double dvalue = 0;
-                            if (vtclip == ViewType.Hexadecimal)
-                            {
-                                ivalue = Convert.ToInt32(vals.GetValue(2).ToString());
-                                dvalue = ivalue;
-                            }
-                            else if (vtclip == ViewType.Decimal)
-                            {
-                                ivalue = Convert.ToInt32(vals.GetValue(2));
-                                dvalue = ivalue;
-                            }
-                            else if (vtclip == ViewType.Easy)
-                            {
-                                dvalue = Convert.ToDouble(vals.GetValue(2));
-                            }
-                            if (rowhandle >= 0 && colindex >= 0)
-                            {
-                                try
-                                {
-                                    if (vtclip == ViewType.Hexadecimal)
-                                    {
-                                        gridView1.SetRowCellValue(rowhandle, gridView1.Columns[colindex], ivalue.ToString("X"));
-                                    }
-                                    else
-                                    {
-                                        gridView1.SetRowCellValue(rowhandle, gridView1.Columns[colindex], dvalue);
-                                    }
-                                }
-                                catch (Exception E)
-                                {
-                                    Console.WriteLine(E.Message);
-                                }
-                            }
-                        }
-
-                    }
-                }
-                catch (Exception pasteE)
-                {
-                    Console.WriteLine(pasteE.Message);
-                }
+                int val = _dataConversionService.ParseValue(pasteInfo.Value.ToString(), m_viewtype);
+                gridControl1.Rows[pasteInfo.Row].Cells[pasteInfo.Column].Value = _dataConversionService.FormatValue(val, m_viewtype, m_issixteenbit);
             }
+            
+            // Push state to undo stack after paste
+            _undoRedoService.PushState(currentState, "Paste");
         }
 
-        private void groupControl1_Paint(object sender, PaintEventArgs e)
-        {
-
-        }
 
         private void toolStripButton1_Click(object sender, EventArgs e)
         {
-            splitContainer1.Panel2Collapsed = !splitContainer1.Panel2Collapsed;
+            GraphVisible = !GraphVisible;
         }
 
         private void toolStripButton2_Click(object sender, EventArgs e)
         {
-//            m_isHexMode = !m_isHexMode;
             if (m_viewtype != ViewType.Hexadecimal) m_viewtype = ViewType.Hexadecimal;
             else m_viewtype = m_previousviewtype;
             ShowTable(m_TableWidth, m_issixteenbit);
@@ -4387,341 +2337,35 @@ namespace VAGSuite
         {
             try
             {
-                double _workvalue = Convert.ToDouble(toolStripTextBox1.Text);
-                DevExpress.XtraGrid.Views.Base.GridCell[] cellcollection = gridView1.GetSelectedCells();
-                if (cellcollection.Length > 0)
+                double workValue = Convert.ToDouble(toolStripTextBox1.Text);
+                DataGridViewSelectedCellCollection selectedCells = gridControl1.SelectedCells;
+                if (selectedCells.Count > 0)
                 {
-                    switch (toolStripComboBox1.SelectedIndex)
-                    {
-                        case 0: // addition
-                            foreach (DevExpress.XtraGrid.Views.Base.GridCell cell in cellcollection)
-                            {
-                                try
-                                {
-                                    int value = 0;
-                                    if (m_viewtype == ViewType.Hexadecimal)
-                                    {
-                                        value = Convert.ToInt32(gridView1.GetRowCellValue(cell.RowHandle, cell.Column).ToString(), 16);
-                                        value += (int)Math.Round(_workvalue);
-                                        if (m_issixteenbit)
-                                        {
-                                            if (value > 0xFFFF) value = 0xFFFF;
-                                            if (value < 0) value = 0;
-                                        }
-                                        else
-                                        {
-                                            if (value > 0xFF) value = 0xFF;
-                                            if (value < 0) value = 0;
-                                        }
-                                        if (value > 0xFF)
-                                        {
-                                            gridView1.SetRowCellValue(cell.RowHandle, cell.Column, value.ToString("X4"));
-                                        }
-                                        else
-                                        {
-                                            gridView1.SetRowCellValue(cell.RowHandle, cell.Column, value.ToString("X2"));
-                                        }
-                                    }
-                                    else if (m_viewtype == ViewType.Decimal)
-                                    {
-                                        value = Convert.ToInt32(gridView1.GetRowCellValue(cell.RowHandle, cell.Column));
-                                        value += (int)Math.Round(_workvalue);
-                                        if (m_issixteenbit)
-                                        {
-                                            if (value > 0xFFFF) value = 0xFFFF;
-                                            //if (value < 0) value = 0;
-                                        }
-                                        else
-                                        {
-                                            if (value > 0xFF) value = 0xFF;
-                                            if (value < 0) value = 0;
-                                        }
-                                        gridView1.SetRowCellValue(cell.RowHandle, cell.Column, value.ToString());
-                                    }
-                                    else if (m_viewtype == ViewType.Easy)
-                                    {
-                                        double dvalue = Convert.ToDouble(gridView1.GetRowCellValue(cell.RowHandle, cell.Column));
-                                        dvalue *= correction_factor;
-                                        dvalue += correction_offset;
-                                        dvalue += _workvalue;
-                                        dvalue -= correction_offset;
-                                        if (correction_factor != 0)
-                                        {
-                                            dvalue /= correction_factor;
-                                        }
-                                        value = (int)dvalue;
+                    // Capture state before math operation for undo
+                    byte[] currentState = GetDataFromGridView(m_isUpsideDown);
+                    
+                    OperationType opType = (OperationType)toolStripComboBox1.SelectedIndex;
+                    
+                    // Convert DataGridViewSelectedCellCollection to object array for service
+                    object[] cells = new object[selectedCells.Count];
+                    for (int i = 0; i < selectedCells.Count; i++) cells[i] = selectedCells[i];
 
-                                        if (m_issixteenbit)
-                                        {
-                                            if (value > 0xFFFF) value = 0xFFFF;
-                                            //if (value < 0) value = 0;
-                                        }
-                                        else
-                                        {
-                                            if (value > 0xFF) value = 0xFF;
-                                            if (value < 0) value = 0;
-                                        }
-                                        gridView1.SetRowCellValue(cell.RowHandle, cell.Column, value.ToString());
-                                    }
-                                    
-                                }
-                                catch (Exception cE)
-                                {
-                                    Console.WriteLine(cE.Message);
-                                }
-                            }
-                            break;
-                        case 1: // multiply
-                            foreach (DevExpress.XtraGrid.Views.Base.GridCell cell in cellcollection)
-                            {
-                                try
-                                {
-                                    int value = 0;
-                                    if (m_viewtype == ViewType.Hexadecimal)
-                                    {
-                                        value = Convert.ToInt32(gridView1.GetRowCellValue(cell.RowHandle, cell.Column).ToString(), 16);
-                                        value *= (int)Math.Round(_workvalue);
-                                        if (m_issixteenbit)
-                                        {
-                                            if (value > 0xFFFF) value = 0xFFFF;
-                                            //if (value < 0) value = 0;
-                                        }
-                                        else
-                                        {
-                                            if (value > 0xFF) value = 0xFF;
-                                            if (value < 0) value = 0;
-                                        }
-                                        if (value > 0xFF)
-                                        {
-                                            gridView1.SetRowCellValue(cell.RowHandle, cell.Column, value.ToString("X4"));
-                                        }
-                                        else
-                                        {
-                                            gridView1.SetRowCellValue(cell.RowHandle, cell.Column, value.ToString("X2"));
-                                        }
-                                    }
-                                    else if (m_viewtype == ViewType.Decimal)
-                                    {
-                                        value = Convert.ToInt32(gridView1.GetRowCellValue(cell.RowHandle, cell.Column));
-                                        value *= (int)Math.Round(_workvalue);
-                                        if (m_issixteenbit)
-                                        {
-                                            if (value > 0xFFFF) value = 0xFFFF;
-                                            //if (value < 0) value = 0;
-                                        }
-                                        else
-                                        {
-                                            if (value > 0xFF) value = 0xFF;
-                                            if (value < 0) value = 0;
-                                        }
-                                        gridView1.SetRowCellValue(cell.RowHandle, cell.Column, value.ToString());
-                                    }
-                                    
-                                    else if (m_viewtype == ViewType.Easy)
-                                    {
-                                        double dvalue = Convert.ToDouble(gridView1.GetRowCellValue(cell.RowHandle, cell.Column));
-                                        dvalue *= correction_factor;
-                                        dvalue += correction_offset;
-                                        dvalue *= _workvalue;
-                                        dvalue -= correction_offset;
-                                        if (correction_factor != 0)
-                                        {
-                                            dvalue /= correction_factor;
-                                        }
-                                        value = (int)dvalue;
-
-                                        if (m_issixteenbit)
-                                        {
-                                            if (value > 0xFFFF) value = 0xFFFF;
-                                            //if (value < 0) value = 0;
-                                        }
-                                        else
-                                        {
-                                            if (value > 0xFF) value = 0xFF;
-                                            if (value < 0) value = 0;
-                                        }
-                                        gridView1.SetRowCellValue(cell.RowHandle, cell.Column, value.ToString());
-                                    }
-                                    
-                                }
-                                catch (Exception cE)
-                                {
-                                    Console.WriteLine(cE.Message);
-                                }
-
-                            }
-                            break;
-                        case 2: // divide
-                            foreach (DevExpress.XtraGrid.Views.Base.GridCell cell in cellcollection)
-                            {
-                                if (_workvalue == 0) _workvalue = 1;
-                                try
-                                {
-                                    int value = 0;
-                                    if (m_viewtype == ViewType.Hexadecimal)
-                                    {
-                                        value = Convert.ToInt32(gridView1.GetRowCellValue(cell.RowHandle, cell.Column).ToString(), 16);
-                                        if (_workvalue != 0)
-                                        {
-                                            value /= (int)Math.Round(_workvalue);
-                                        }
-                                        if (m_issixteenbit)
-                                        {
-                                            if (value > 0xFFFF) value = 0xFFFF;
-                                            //if (value < 0) value = 0;
-                                        }
-                                        else
-                                        {
-                                            if (value > 0xFF) value = 0xFF;
-                                            if (value < 0) value = 0;
-                                        }
-                                        if (value > 0xFF)
-                                        {
-                                            gridView1.SetRowCellValue(cell.RowHandle, cell.Column, value.ToString("X4"));
-                                        }
-                                        else
-                                        {
-                                            gridView1.SetRowCellValue(cell.RowHandle, cell.Column, value.ToString("X2"));
-                                        }
-                                    }
-                                    else if (m_viewtype == ViewType.Decimal)
-                                    {
-                                        value = Convert.ToInt32(gridView1.GetRowCellValue(cell.RowHandle, cell.Column));
-                                        if (_workvalue != 0)
-                                        {
-                                            value /= (int)Math.Round(_workvalue);
-                                        }
-                                        if (m_issixteenbit)
-                                        {
-                                            if (value > 0xFFFF) value = 0xFFFF;
-                                            //if (value < 0) value = 0;
-                                        }
-                                        else
-                                        {
-                                            if (value > 0xFF) value = 0xFF;
-                                            if (value < 0) value = 0;
-                                        }
-                                        gridView1.SetRowCellValue(cell.RowHandle, cell.Column, value.ToString());
-                                    }
-                                    
-                                    else if (m_viewtype == ViewType.Easy)
-                                    {
-                                        double dvalue = Convert.ToDouble(gridView1.GetRowCellValue(cell.RowHandle, cell.Column));
-                                        dvalue *= correction_factor;
-                                        dvalue += correction_offset;
-                                        if (_workvalue != 0)
-                                        {
-                                            dvalue /= _workvalue;
-                                        }
-                                        dvalue -= correction_offset;
-                                        if (correction_factor != 0)
-                                        {
-                                            dvalue /= correction_factor;
-                                        }
-                                        value = (int)dvalue;
-
-                                        if (m_issixteenbit)
-                                        {
-                                            if (value > 0xFFFF) value = 0xFFFF;
-                                           // if (value < 0) value = 0;
-                                        }
-                                        else
-                                        {
-                                            if (value > 0xFF) value = 0xFF;
-                                            if (value < 0) value = 0;
-                                        }
-                                        gridView1.SetRowCellValue(cell.RowHandle, cell.Column, value.ToString());
-                                    }
-                                    
-                                }
-                                catch (Exception cE)
-                                {
-                                    Console.WriteLine(cE.Message);
-                                }
-                            }
-                            break;
-                        case 3: // fill
-                            foreach (DevExpress.XtraGrid.Views.Base.GridCell cell in cellcollection)
-                            {
-                                try
-                                {
-                                    double value = _workvalue;
-                                    if (m_viewtype == ViewType.Hexadecimal)
-                                    {
-                                        if (m_issixteenbit)
-                                        {
-                                            if (value > 0xFFFF) value = 0xFFFF;
-                                           // if (value < 0) value = 0;
-                                        }
-                                        else
-                                        {
-                                            if (value > 0xFF) value = 0xFF;
-                                            if (value < 0) value = 0;
-                                        }
-                                        int dvalue = (int)value;
-                                        if (value > 0xFF)
-                                        {
-                                            gridView1.SetRowCellValue(cell.RowHandle, cell.Column, dvalue.ToString("X4"));
-                                        }
-                                        else
-                                        {
-                                            gridView1.SetRowCellValue(cell.RowHandle, cell.Column, dvalue.ToString("X2"));
-                                        }
-                                    }
-                                    else if (m_viewtype == ViewType.Decimal)
-                                    {
-                                        if (m_issixteenbit)
-                                        {
-                                            if (value > 0xFFFF) value = 0xFFFF;
-                                            //if (value < 0) value = 0;
-                                        }
-                                        else
-                                        {
-                                            if (value > 0xFF) value = 0xFF;
-                                            if (value < 0) value = 0;
-                                        }
-                                        int dvalue = (int)value;
-                                        gridView1.SetRowCellValue(cell.RowHandle, cell.Column, dvalue.ToString());
-                                    }
-                                    
-                                    else if (m_viewtype == ViewType.Easy)
-                                    {
-                                        double dvalue = _workvalue;
-                                        dvalue -= correction_offset;
-                                        if (correction_factor != 0)
-                                        {
-                                            dvalue /= correction_factor;
-                                        }
-                                        int decvalue = (int)dvalue;
-                                        if (m_issixteenbit)
-                                        {
-                                            if (decvalue > 0xFFFF) decvalue = 0xFFFF;
-                                          //  if (decvalue < 0) decvalue = 0;
-                                        }
-                                        else
-                                        {
-                                            if (decvalue > 0xFF) decvalue = 0xFF;
-                                            if (decvalue < 0) decvalue = 0;
-                                        }
-                                        gridView1.SetRowCellValue(cell.RowHandle, cell.Column, decvalue.ToString());
-                                    }
-                                    
-
-                                }
-                                catch (Exception cE)
-                                {
-                                    Console.WriteLine(cE.Message);
-                                }
-                            }
-                            break;
-                        default:
-                            break;
-                    }
+                    _mapOperationService.ApplyOperation(
+                        CreateMapViewerState(),
+                        opType,
+                        workValue,
+                        cells,
+                        (rh, col) => gridControl1.Rows[rh].Cells[Convert.ToInt32(col)].Value,
+                        (rh, col, val) => gridControl1.Rows[rh].Cells[Convert.ToInt32(col)].Value = val
+                    );
+                    
+                    // Push state to undo stack after math operation
+                    _undoRedoService.PushState(currentState, "Math Operation");
                 }
             }
             catch (Exception E)
             {
-                Console.WriteLine(E.Message);
+                Console.WriteLine("toolStripButton3_Click: " + E.Message);
             }
         }
 
@@ -4746,445 +2390,119 @@ namespace VAGSuite
 
         private void toolStripButton4_Click(object sender, EventArgs e)
         {
-            if (this.Parent is DevExpress.XtraBars.Docking.DockPanel)
-            {
-                DevExpress.XtraBars.Docking.DockPanel pnl = (DevExpress.XtraBars.Docking.DockPanel)this.Parent;
-                if (pnl.FloatForm == null)
-                {
-                    pnl.FloatSize = new Size(Screen.PrimaryScreen.WorkingArea.Width, Screen.PrimaryScreen.WorkingArea.Height);
-                    pnl.FloatLocation = new System.Drawing.Point(1, 1);
-                    pnl.MakeFloat();
-                    // alleen grafiek
-                    splitContainer1.Panel1Collapsed = true;
-                    splitContainer1.Panel2Collapsed = false;
-                }
-                else
-                {
-                    pnl.Restore();
-                    splitContainer1.Panel1Collapsed = false;
-                    splitContainer1.Panel2Collapsed = false;
-                }
-            }
-            else if (this.Parent is DevExpress.XtraBars.Docking.ControlContainer)
-            {
-                DevExpress.XtraBars.Docking.ControlContainer container = (DevExpress.XtraBars.Docking.ControlContainer)this.Parent;
-                if (container.Panel.FloatForm == null)
-                {
-                    container.Panel.FloatSize = new Size(Screen.PrimaryScreen.WorkingArea.Width, Screen.PrimaryScreen.WorkingArea.Height);
-                    container.Panel.FloatLocation = new System.Drawing.Point(1, 1);
-                    container.Panel.MakeFloat();
-                    splitContainer1.Panel1Collapsed = true;
-                    splitContainer1.Panel2Collapsed = false;
-                }
-                else
-                {
-                    container.Panel.Restore();
-                    splitContainer1.Panel1Collapsed = false;
-                    splitContainer1.Panel2Collapsed = false;
-                }
-                
-            }
-            CastSplitterMovedEvent();
+            // Maximize Graph
+            TableVisible = false;
+            GraphVisible = true;
         }
 
         private void toolStripButton5_Click(object sender, EventArgs e)
         {
-            if (this.Parent is DevExpress.XtraBars.Docking.DockPanel)
-            {
-                DevExpress.XtraBars.Docking.DockPanel pnl = (DevExpress.XtraBars.Docking.DockPanel)this.Parent;
-                if (pnl.FloatForm == null)
-                {
-                    pnl.FloatSize = new Size(Screen.PrimaryScreen.WorkingArea.Width, Screen.PrimaryScreen.WorkingArea.Height);
-                    pnl.FloatLocation = new System.Drawing.Point(1, 1);
-                    pnl.MakeFloat();
-                    // alleen grafiek
-                    splitContainer1.Panel1Collapsed = false;
-                    splitContainer1.Panel2Collapsed = true;
-                }
-                else
-                {
-                    pnl.Restore();
-                    splitContainer1.Panel1Collapsed = false;
-                    splitContainer1.Panel2Collapsed = false;
-                }
-            }
-            else if (this.Parent is DevExpress.XtraBars.Docking.ControlContainer)
-            {
-                DevExpress.XtraBars.Docking.ControlContainer container = (DevExpress.XtraBars.Docking.ControlContainer)this.Parent;
-                if (container.Panel.FloatForm == null)
-                {
-                    container.Panel.FloatSize = new Size(Screen.PrimaryScreen.WorkingArea.Width, Screen.PrimaryScreen.WorkingArea.Height);
-                    container.Panel.FloatLocation = new System.Drawing.Point(1, 1);
-                    container.Panel.MakeFloat();
-                    splitContainer1.Panel1Collapsed = false;
-                    splitContainer1.Panel2Collapsed = true;
-                }
-                else
-                {
-                    container.Panel.Restore();
-                    splitContainer1.Panel1Collapsed = false;
-                    splitContainer1.Panel2Collapsed = false;
-                }
-
-            }
-            CastSplitterMovedEvent();
+            // Maximize Table
+            TableVisible = true;
+            GraphVisible = false;
         }
 
         private void toolStripButton6_Click(object sender, EventArgs e)
         {
-            if (this.Parent is DevExpress.XtraBars.Docking.DockPanel)
-            {
-                DevExpress.XtraBars.Docking.DockPanel pnl = (DevExpress.XtraBars.Docking.DockPanel)this.Parent;
-                if (pnl.FloatForm == null)
-                {
-                    pnl.FloatSize = new Size(Screen.PrimaryScreen.WorkingArea.Width, Screen.PrimaryScreen.WorkingArea.Height);
-                    pnl.FloatLocation = new System.Drawing.Point(1, 1);
-                    pnl.MakeFloat();
-                    // alleen grafiek
-                    splitContainer1.Panel1Collapsed = false;
-                    splitContainer1.Panel2Collapsed = false;
-                }
-                else
-                {
-                    pnl.Restore();
-                    splitContainer1.Panel1Collapsed = false;
-                    splitContainer1.Panel2Collapsed = false;
-                }
-            }
-            else if (this.Parent is DevExpress.XtraBars.Docking.ControlContainer)
-            {
-                DevExpress.XtraBars.Docking.ControlContainer container = (DevExpress.XtraBars.Docking.ControlContainer)this.Parent;
-                if (container.Panel.FloatForm == null)
-                {
-                    container.Panel.FloatSize = new Size(Screen.PrimaryScreen.WorkingArea.Width, Screen.PrimaryScreen.WorkingArea.Height);
-                    container.Panel.FloatLocation = new System.Drawing.Point(1, 1);
-                    container.Panel.MakeFloat();
-                    splitContainer1.Panel1Collapsed = false;
-                    splitContainer1.Panel2Collapsed = false;
-                }
-                else
-                {
-                    container.Panel.Restore();
-                    splitContainer1.Panel1Collapsed = false;
-                    splitContainer1.Panel2Collapsed = false;
-                }
-
-            }
+            // Restore Both
+            TableVisible = true;
+            GraphVisible = true;
         }
 
         private void toolStripButton7_Click(object sender, EventArgs e)
         {
-            if (splitContainer1.Panel1Collapsed)
+            if (!TableVisible)
             {
-                splitContainer1.Panel1Collapsed = false;
-                splitContainer1.Panel2Collapsed = true;
+                TableVisible = true;
+                GraphVisible = false;
             }
-            else if (splitContainer1.Panel2Collapsed)
+            else if (!GraphVisible)
             {
-                splitContainer1.Panel1Collapsed = false;
-                splitContainer1.Panel2Collapsed = false;
+                TableVisible = true;
+                GraphVisible = true;
             }
             else
             {
-                splitContainer1.Panel1Collapsed = true;
-                splitContainer1.Panel2Collapsed = false;
+                TableVisible = false;
+                GraphVisible = true;
             }
-            CastSplitterMovedEvent();
         }
 
         bool tmr_toggle = false;
 
         private void timer4_Tick(object sender, EventArgs e)
         {
-            if (_sp_dragging != null)
-            {
-                string yaxisvalue = _sp_dragging.Argument;
-                int rowhandle = GetRowForAxisValue(yaxisvalue);
-                if (m_TableWidth == 1)
-                {
-                    // single column graph.. 
-                    int numberofrows = m_map_length;
-                    if (m_issixteenbit) numberofrows /= 2;
-                    rowhandle = (numberofrows - 1) - Convert.ToInt32(yaxisvalue);
-                }
-                if (rowhandle != -1)
-                {
-                    if (tmr_toggle)
-                    {
-                        gridView1.SelectCell(rowhandle, gridView1.Columns[(int)trackBarControl1.Value]);
-                        tmr_toggle = false;
-                    }
-                    else
-                    {
-                        gridView1.ClearSelection();
-                        tmr_toggle = true;
-                    }
-                }
-            }
+            // Logic for highlighting grid cells from graph selection
+            // This is now handled via the Chart2DComponent and Chart3DComponent
+            // which use standard WinForms/OpenTK events instead of DevExpress SeriesPoint.
         }
 
-        private void popupContainerEdit1_CustomDisplayText(object sender, DevExpress.XtraEditors.Controls.ConvertEditValueEventArgs e)
-        {
-//            e.Value = System.IO.Path.GetFileName(m_filename) + " : " + m_map_name + " flash address : " + m_map_address.ToString("X6") + " sram address : " + m_map_sramaddress.ToString("X4");
-        }
+        // private void popupContainerEdit1_CustomDisplayText(object sender, EventArgs e)
+        // {
+        //    e.Value = System.IO.Path.GetFileName(m_filename) + " : " + m_map_name + " flash address : " + m_map_address.ToString("X6") + " sram address : " + m_map_sramaddress.ToString("X4");
+        // }
 
-        private void gridView1_SelectionChanged_1(object sender, DevExpress.Data.SelectionChangedEventArgs e)
+        private void gridView1_SelectionChanged_1(object sender, EventArgs e)
         {
             if (!m_prohibitcellchange)
             {
-                DevExpress.XtraGrid.Views.Base.GridCell[] cellcollection = gridView1.GetSelectedCells();
-                if (cellcollection.Length == 1)
+                DataGridViewSelectedCellCollection cellcollection = gridControl1.SelectedCells;
+                if (cellcollection.Count == 1)
                 {
-                    object o = cellcollection.GetValue(0);
-                    if (o is DevExpress.XtraGrid.Views.Base.GridCell)
-                    {
-                        DevExpress.XtraGrid.Views.Base.GridCell cell = (DevExpress.XtraGrid.Views.Base.GridCell)o;
-                        CastSelectEvent(cell.RowHandle, cell.Column.AbsoluteIndex);
-                    }
-
+                    DataGridViewCell cell = cellcollection[0];
+                    CastSelectEvent(cell.RowIndex, cell.ColumnIndex);
                 }
+                // Force repaint to show selection highlight when dragging or clicking
+                gridControl1.Invalidate();
             }
             
         }
 
         private bool m_split_dragging = false;
 
-        private void splitContainer1_SplitterMoved(object sender, SplitterEventArgs e)
-        {
-            if (m_split_dragging)
-            {
-                m_split_dragging = false;
-                Console.WriteLine("Splitter moved: " + splitContainer1.Panel1.Height.ToString() + ":" + splitContainer1.Panel2.Height.ToString() + splitContainer1.Panel1Collapsed.ToString() + ":" + splitContainer1.Panel2Collapsed.ToString());
-                CastSplitterMovedEvent();
-            }
-        }
-
-        private void splitContainer1_MouseDown(object sender, MouseEventArgs e)
-        {
-            m_split_dragging = true;
-        }
-
-        private void splitContainer1_MouseUp(object sender, MouseEventArgs e)
-        {
-         
-        }
-
-        private void splitContainer1_MouseLeave(object sender, EventArgs e)
-        {
-
-        }
 
 
-        internal void SetSurfaceGraphZoom(double pov_d)
-        {
-            try
-            {
-                m_prohibitgraphchange = true;
-                m_prohibitgraphchange = false;
-            }
-            catch (Exception E)
-            {
-                Console.WriteLine(E.Message);
-            }
-        }
-
-        public void SetSurfaceGraphView(int pov_x, int pov_y, int pov_z, int pan_x, int pan_y, double pov_d)
-        {
-            try
-            {
-                m_prohibitgraphchange = true;
-                m_prohibitgraphchange = false;
-            }
-            catch (Exception E)
-            {
-                Console.WriteLine(E.Message);
-            }
-
-        }
 
         public void SetSurfaceGraphViewEx(float depthx, float depthy, float zoom, float rotation, float elevation)
         {
-            try
+            if (_chart3DComponent != null)
             {
-                nChartControl1.Charts[0].Projection.XDepth = depthx;
-                nChartControl1.Charts[0].Projection.YDepth = depthy;
-                nChartControl1.Charts[0].Projection.Zoom = zoom;
-                nChartControl1.Charts[0].Projection.Rotation = rotation;
-                nChartControl1.Charts[0].Projection.Elevation = elevation;
-                nChartControl1.Refresh();
+                _chart3DComponent.SetView(rotation, elevation, zoom);
             }
-            catch (Exception E)
-            {
-                Console.WriteLine("SetSurfaceGraphViewEx:" + E.Message);
-            }
-
         }
 
         private void toolStripComboBox3_SelectedIndexChanged(object sender, EventArgs e)
         {
-            // refresh the mapviewer with the values like selected
             if (m_prohibit_viewchange) return;
-            switch (toolStripComboBox3.SelectedIndex)
-            {
-                case -1:
-                case 0:
-                    m_viewtype = ViewType.Hexadecimal;
-                    break;
-                case 1:
-                    m_viewtype = ViewType.Decimal;
-                    break;
-                case 2:
-                    m_viewtype = ViewType.Easy;
-                    break;
-                case 3:
-                    m_viewtype = ViewType.ASCII;
-                    break;
-                default:
-                    m_viewtype = ViewType.Hexadecimal;
-                    break;
-            }
+            m_viewtype = _controller.GetViewTypeFromIndex(toolStripComboBox3.SelectedIndex);
             ReShowTable();
             CastViewTypeChangedEvent();
         }
 
-        private void gridView1_CellValueChanging(object sender, DevExpress.XtraGrid.Views.Base.CellValueChangedEventArgs e)
+        private void gridView1_CellValueChanging(object sender, DataGridViewCellEventArgs e)
         {
            
         }
 
-        private void gridView1_ValidatingEditor(object sender, DevExpress.XtraEditors.Controls.BaseContainerValidateEditorEventArgs e)
+        private void gridView1_ValidatingEditor(object sender, DataGridViewCellValidatingEventArgs e)
         {
-            if (m_issixteenbit)
+            string errorText;
+            object validatedValue;
+            if (!_mapValidationService.ValidateEditorValue(e.FormattedValue, CreateMapViewerState(), out errorText, out validatedValue))
             {
-                if (m_viewtype == ViewType.Hexadecimal)
-                {
-                    try
-                    {
-                        int value = Convert.ToInt32(Convert.ToString(e.Value), 16);
-                        if (value > 0xFFFF)
-                        {
-                            e.Valid = false;
-                            e.ErrorText = "Value not valid...";
-                        }
-                    }
-                    catch (Exception hE)
-                    {
-                        e.Valid = false;
-                        e.ErrorText = hE.Message;
-                    }
-                    /*value = 0xFFFF;
-                     e.Value = value.ToString("X4");*/
-                }
-                else
-                {
-                    double dvalue = Convert.ToDouble(e.Value);
-                    int value = 0;
-                    if (m_viewtype == ViewType.Easy)
-                    {
-                        if (gridView1.ActiveEditor != null)
-                        {
-                            if (gridView1.ActiveEditor.EditValue.ToString() != gridView1.ActiveEditor.OldEditValue.ToString())
-                            {
-                                Console.WriteLine(gridView1.ActiveEditor.IsModified.ToString());
-                                dvalue = Convert.ToDouble(gridView1.ActiveEditor.EditValue);
-                                value = Convert.ToInt32((dvalue - correction_offset) / correction_factor);
-/*                                if(value < 0)
-                                {
-                                    value ^= 0xffffff;
-                                    value = -value;
-                                }*/
-                            }
-                            else
-                            {
-                                value = Convert.ToInt32(Convert.ToString(e.Value));
-                            }
-                        }
-                        else
-                        {
-                            value = Convert.ToInt32(Convert.ToString(e.Value));
-                        }
-                    }
-                    else
-                    {
-                        value = Convert.ToInt32(Convert.ToString(e.Value));
-                    }
-                    if (Math.Abs(value) > 78643)
-                    {
-                        e.Valid = false;
-                        e.ErrorText = "Value not valid...";
-                    }
-                    else
-                    {
-                        e.Value = value;
-                    }
-                }
-
+                e.Cancel = true;
+                gridControl1.Rows[e.RowIndex].ErrorText = errorText;
             }
             else
             {
-                if (m_viewtype == ViewType.Hexadecimal)
-                {
-                    try
-                    {
-                        int value = Convert.ToInt32(Convert.ToString(e.Value), 16);
-                        if (value > 0xFF)
-                        {
-                            e.Valid = false;
-                            e.ErrorText = "Value not valid...";
-                        }
-                    }
-                    catch(Exception hE)
-                    {
-                        e.Valid = false;
-                        e.ErrorText = hE.Message;
-                    }
-                }
-                else
-                {
-                    double dvalue = Convert.ToDouble(e.Value);
-                    int value = 0;
-                    if (m_viewtype == ViewType.Easy)
-                    {
-                        if (gridView1.ActiveEditor != null)
-                        {
-                            if (gridView1.ActiveEditor.EditValue.ToString() != gridView1.ActiveEditor.OldEditValue.ToString())
-                            {
-                                Console.WriteLine(gridView1.ActiveEditor.IsModified.ToString());
-                                dvalue = Convert.ToDouble(gridView1.ActiveEditor.EditValue);
-                                value = Convert.ToInt32((dvalue - correction_offset) / correction_factor);
-                            }
-                            else
-                            {
-                                value = Convert.ToInt32(Convert.ToString(e.Value));
-                            }
-                        }
-                        else
-                        {
-                            value = Convert.ToInt32(Convert.ToString(e.Value));
-                        }
-                    }
-                    else
-                    {
-                        value = Convert.ToInt32(Convert.ToString(e.Value));
-                    }
-
-                    if (value > 255)
-                    {
-                        e.Valid = false;
-                        e.ErrorText = "Value not valid...";
-                    }
-                    else
-                    {
-                        e.Value = value;
-                    }
-                }
+                gridControl1.Rows[e.RowIndex].ErrorText = "";
             }
         }
 
-        private void popupContainerEdit1_CustomDisplayText(object sender, DevExpress.XtraEditors.Controls.CustomDisplayTextEventArgs e)
-        {
-            e.DisplayText = System.IO.Path.GetFileName(m_filename) + " : " + m_map_name + " flash address : " + m_map_address.ToString("X6") + " sram address : " + m_map_sramaddress.ToString("X4");
-        }
+        // private void popupContainerEdit1_CustomDisplayText(object sender, EventArgs e)
+        // {
+        //    e.DisplayText = System.IO.Path.GetFileName(m_filename) + " : " + m_map_name + " flash address : " + m_map_address.ToString("X6") + " sram address : " + m_map_sramaddress.ToString("X4");
+        // }
 
         private float ConvertToEasyValue(float editorvalue)
         {
@@ -5198,35 +2516,19 @@ namespace VAGSuite
 
         private void gridView1_ShownEditor(object sender, EventArgs e)
         {
-            /*
-            GridView view = sender as GridView;
-            if (view.FocusedColumn.FieldName == "CityCode" && view.ActiveEditor is LookUpEdit)
-            {
-                Text = view.ActiveEditor.Parent.Name;
-                DevExpress.XtraEditors.LookUpEdit edit;
-                edit = (LookUpEdit)view.ActiveEditor;
-
-                DataTable table = edit.Properties.LookUpData.DataSource as DataTable;
-                clone = new DataView(table);
-                DataRow row = view.GetDataRow(view.FocusedRowHandle);
-                clone.RowFilter = "[CountryCode] = " + row["CountryCode"].ToString();
-                edit.Properties.LookUpData.DataSource = clone;
-            }
-            */
-            if (m_viewtype == ViewType.Easy )
-            {
-                gridView1.ActiveEditor.EditValue = ConvertToEasyValue((float)Convert.ToDouble(gridView1.ActiveEditor.EditValue)).ToString("F2");
-                Console.WriteLine("Started editor with value: " + gridView1.ActiveEditor.EditValue.ToString());
-            }
         }
 
-        private void gridView1_ShowingEditor(object sender, CancelEventArgs e)
+        private void gridView1_EditingControlShowing(object sender, DataGridViewEditingControlShowingEventArgs e)
         {
+            // Capture pre-edit state for undo when cell editing begins
+            if (_preEditState == null && !IsCompareViewer && !m_isDifferenceViewer)
+            {
+                _preEditState = GetDataFromGridView(m_isUpsideDown);
+            }
         }
 
         private void gridView1_HiddenEditor(object sender, EventArgs e)
         {
-            Console.WriteLine("Hidden editor with value: " + gridView1.GetFocusedRowCellDisplayText(gridView1.FocusedColumn));
         }
 
         private void MapViewer_VisibleChanged(object sender, EventArgs e)
@@ -5238,7 +2540,7 @@ namespace VAGSuite
 
         internal void ClearSelection()
         {
-            gridView1.ClearSelection();
+            gridControl1.ClearSelection();
         }
 
         private int m_selectedrowhandle = -1;
@@ -5247,38 +2549,6 @@ namespace VAGSuite
 
         public void HighlightCell(int tpsindex, int rpmindex)
         {
-            /*
-          //  gridView1.BeginUpdate();
-            try
-            {
-                // controleer of het verandert is
-                DevExpress.XtraGrid.Views.Base.GridCell[] cellcollection = gridView1.GetSelectedCells();
-                if (cellcollection.Length > 1)
-                {
-                    gridView1.ClearSelection();
-                }
-                else if (cellcollection.Length == 1)
-                {
-                    // normal situation
-                    DevExpress.XtraGrid.Views.Base.GridCell cell = (DevExpress.XtraGrid.Views.Base.GridCell)cellcollection.GetValue(0);
-                    if (cell.RowHandle != (15 - rpmindex) || cell.Column.AbsoluteIndex != tpsindex)
-                    {
-                        gridView1.ClearSelection();
-                        gridView1.SelectCell(15 - rpmindex, gridView1.Columns[tpsindex]);
-                    }
-                }
-                else
-                {
-                    gridView1.SelectCell(15 - rpmindex, gridView1.Columns[tpsindex]);
-                }
-            }
-            catch (Exception E)
-            {
-                Console.WriteLine(E.Message);
-            }
-          //  gridView1.EndUpdate();*/
-
-            //  gridView1.BeginUpdate();
             try
             {
                 int numberofrows = m_map_content.Length / m_TableWidth;
@@ -5286,41 +2556,18 @@ namespace VAGSuite
                 {
                     numberofrows /= 2;
                 }
-
-                // controleer of het verandert is
-                /*                DevExpress.XtraGrid.Views.Base.GridCell[] cellcollection = gridView1.GetSelectedCells();
-                                if (cellcollection.Length > 1)
-                                {
-                                    gridView1.ClearSelection();
-                                }
-                                else if (cellcollection.Length == 1)
-                                {
-                                    // normal situation
-                                    DevExpress.XtraGrid.Views.Base.GridCell cell = (DevExpress.XtraGrid.Views.Base.GridCell)cellcollection.GetValue(0);
-
-                                    if (cell.RowHandle != ( (numberofrows - 1) - rpmindex) || cell.Column.AbsoluteIndex != tpsindex)
-                                    {
-                                        gridView1.ClearSelection();
-                                        gridView1.SelectCell((numberofrows - 1) - rpmindex, gridView1.Columns[tpsindex]);
-                                    }
-                                }
-                                else
-                                {
-                                    gridView1.SelectCell((numberofrows-1) - rpmindex, gridView1.Columns[tpsindex]);
-                                }*/
                 m_selectedrowhandle = (numberofrows - 1) - rpmindex;
                 m_selectedcolumnindex = tpsindex;
-
+ 
                 if (m_selectedrowhandle > numberofrows) m_selectedrowhandle = numberofrows;
                 if (m_selectedcolumnindex > m_TableWidth) m_selectedcolumnindex = m_TableWidth;
-
+ 
                 gridControl1.Invalidate();
             }
             catch (Exception E)
             {
                 Console.WriteLine(E.Message);
             }
-            //  gridView1.EndUpdate();
         }
 
         private void contextMenuStrip1_Opening(object sender, CancelEventArgs e)
@@ -5409,120 +2656,56 @@ namespace VAGSuite
                 MessageBox.Show("Smoothing cannot be done in Hex view!");
                 return;
             }
-            DevExpress.XtraGrid.Views.Base.GridCell[] cellcollection = gridView1.GetSelectedCells();
-            if (cellcollection.Length > 2)
+            DataGridViewSelectedCellCollection cellcollection = gridControl1.SelectedCells;
+            if (cellcollection.Count > 2)
             {
-                // get boundaries for this selection
-                // we need 4 corners 
-                int max_column = 0;
-                int min_column = 0xFFFF;
-                int max_row = 0;
-                int min_row = 0xFFFF;
-                foreach (DevExpress.XtraGrid.Views.Base.GridCell cell in cellcollection)
+                // Capture state before smoothing for undo
+                byte[] currentState = GetDataFromGridView(m_isUpsideDown);
+                
+                // Use the new neighbor-aware proportional smoothing
+                object[] cells = new object[cellcollection.Count];
+                for (int i = 0; i < cellcollection.Count; i++)
                 {
-                    if (cell.Column.AbsoluteIndex > max_column) max_column = cell.Column.AbsoluteIndex;
-                    if (cell.Column.AbsoluteIndex < min_column) min_column = cell.Column.AbsoluteIndex;
-                    if (cell.RowHandle > max_row) max_row = cell.RowHandle;
-                    if (cell.RowHandle < min_row) min_row = cell.RowHandle;
+                    cells[i] = cellcollection[i];
                 }
-                if (max_column == min_column)
-                {
-                    // one column selected only
-                    int top_value = Convert.ToInt32(gridView1.GetRowCellValue(max_row, gridView1.Columns[max_column]));
-                    int bottom_value = Convert.ToInt32(gridView1.GetRowCellValue(min_row, gridView1.Columns[max_column]));
-                    double diffvalue = (top_value - bottom_value) / (cellcollection.Length - 1);
-                    for (int t = 1; t < cellcollection.Length - 1; t++)
-                    {
-                        double newvalue = bottom_value + (t * diffvalue);
-                        gridView1.SetRowCellValue(min_row + t, gridView1.Columns[max_column], newvalue);
-                    }
-
-                }
-                else if (max_row == min_row)
-                {
-                    // one row selected only
-                    int top_value = Convert.ToInt32(gridView1.GetRowCellValue(max_row, gridView1.Columns[max_column]));
-                    int bottom_value = Convert.ToInt32(gridView1.GetRowCellValue(max_row, gridView1.Columns[min_column]));
-                    double diffvalue = (top_value - bottom_value) / (cellcollection.Length - 1);
-                    for (int t = 1; t < cellcollection.Length - 1; t++)
-                    {
-                        double newvalue = bottom_value + (t * diffvalue);
-                        gridView1.SetRowCellValue(min_row, gridView1.Columns[min_column + t], newvalue);
-                    }
-                }
-                else
-                {
-                    // block selected
-                    // interpolation on 4 points!!!
-                    int top_leftvalue = Convert.ToInt32(gridView1.GetRowCellValue(min_row, gridView1.Columns[min_column]));
-                    int top_rightvalue = Convert.ToInt32(gridView1.GetRowCellValue(min_row, gridView1.Columns[max_column]));
-                    int bottom_leftvalue = Convert.ToInt32(gridView1.GetRowCellValue(max_row, gridView1.Columns[min_column]));
-                    int bottom_rightvalue = Convert.ToInt32(gridView1.GetRowCellValue(max_row, gridView1.Columns[max_column]));
-
-                    for (int tely = 1; tely < max_row - min_row; tely++)
-                    {
-                        for (int telx = 1; telx < max_column - min_column; telx++)
-                        {
-                            // get values 
-                            double valx1 = 0;
-                            double valx2 = 0;
-                            double valy1 = 0;
-                            double valy2 = 0;
-
-                            if (telx + min_column > 0)
-                            {
-                                valx1 = Convert.ToDouble(gridView1.GetRowCellValue(tely + min_row, gridView1.Columns[telx + min_column - 1]));
-                            }
-                            else
-                            {
-                                valx1 = Convert.ToDouble(gridView1.GetRowCellValue(tely + min_row, gridView1.Columns[min_column]));
-                            }
-                            if ((telx + min_column) < gridView1.Columns.Count - 1)
-                            {
-                                valx2 = Convert.ToDouble(gridView1.GetRowCellValue(tely + min_row, gridView1.Columns[telx + min_column + 1]));
-                            }
-                            else
-                            {
-                                valx2 = Convert.ToDouble(gridView1.GetRowCellValue(tely + min_row, gridView1.Columns[telx + min_column]));
-                            }
-
-                            if (tely + min_row > 0)
-                            {
-                                valy1 = Convert.ToDouble(gridView1.GetRowCellValue(tely + min_row - 1, gridView1.Columns[telx + min_column]));
-                            }
-                            else
-                            {
-                                valy1 = Convert.ToDouble(gridView1.GetRowCellValue(min_row, gridView1.Columns[telx + min_column]));
-                            }
-                            if ((tely + min_row) < gridView1.RowCount - 1)
-                            {
-                                valy2 = Convert.ToDouble(gridView1.GetRowCellValue(tely + min_row + 1, gridView1.Columns[telx + min_column]));
-                            }
-                            else
-                            {
-                                valy2 = Convert.ToDouble(gridView1.GetRowCellValue(tely + min_row, gridView1.Columns[telx + min_column]));
-                            }
-                            //Console.WriteLine("valx1 = " + valx1.ToString() + " valx2 = " + valx2.ToString() + " valy1 = " + valy1.ToString() + " valy2 = " + valy2.ToString());
-                            // x as 
-                            double valuex = (valx2 + valx1) / 2;
-                            double valuey = (valy2 + valy1) / 2;
-                            float newvalue = (float)((valuex + valuey) / 2);
-
-                            gridView1.SetRowCellValue(min_row + tely, gridView1.Columns[min_column + telx], newvalue.ToString("F0"));
-
-                            m_map_content = GetDataFromGridView(m_isUpsideDown);
-
-
-
-                            //double diffvaluex = (top_rightvalue - top_leftvalue) / (max_column - min_column - 1);
-                            //double diffvaluey = (top_rightvalue - top_leftvalue) / (max_column - min_column - 1);
-                        }
-                    }
-
-                }
-//                simpleButton3.Enabled = false;
+                
+                _smoothingService.SmoothProportionalWithNeighbors(cells, gridControl1, x_axisvalues, y_axisvalues, m_isUpsideDown);
+                m_datasourceMutated = true;
+                simpleButton2.Enabled = true;
+                simpleButton3.Enabled = true;
+                
+                // Push state to undo stack after smoothing
+                _undoRedoService.PushState(currentState, "Smoothing");
             }
+        }
 
+        private void smoothSelectionToolProportionalStripMenuItem_Click(object sender, EventArgs e)
+        {
+            if (m_viewtype == ViewType.Hexadecimal)
+            {
+                MessageBox.Show("Smoothing cannot be done in Hex view!");
+                return;
+            }
+            DataGridViewSelectedCellCollection cellcollection = gridControl1.SelectedCells;
+            if (cellcollection.Count > 2)
+            {
+                // Capture state before proportional smoothing for undo
+                byte[] currentState = GetDataFromGridView(m_isUpsideDown);
+                
+                object[] cells = new object[cellcollection.Count];
+                for (int i = 0; i < cellcollection.Count; i++)
+                {
+                    cells[i] = cellcollection[i];
+                }
+                // Use the new bilinear smoothing for better results
+                _smoothingService.SmoothBilinear(cells, gridControl1, x_axisvalues, y_axisvalues, m_isUpsideDown);
+                m_datasourceMutated = true;
+                simpleButton2.Enabled = true;
+                simpleButton3.Enabled = true;
+                
+                // Push state to undo stack after proportional smoothing
+                _undoRedoService.PushState(currentState, "Proportional Smoothing");
+            }
         }
 
         private void simpleButton9_Click(object sender, EventArgs e)
@@ -5533,6 +2716,25 @@ namespace VAGSuite
         private void simpleButton8_Click(object sender, EventArgs e)
         {
             CastWriteToSRAM();
+        }
+
+        private void btnToggleWireframe_Click(object sender, EventArgs e)
+        {
+            // Toggle Wireframe Mode
+            if (_chart3DComponent != null)
+            {
+                _chart3DComponent.ToggleRenderMode();
+                UpdateMeshButtonHighlights();
+            }
+        }
+
+        private void btnToggleTooltips_Click(object sender, EventArgs e)
+        {
+            if (_chart3DComponent != null)
+            {
+                _chart3DComponent.ToggleTooltips();
+                UpdateMeshButtonHighlights();
+            }
         }
 
         private void timer5_Tick(object sender, EventArgs e)
@@ -5558,7 +2760,7 @@ namespace VAGSuite
             if (e.KeyCode == Keys.Enter)
             {
                 // see if there's a selection being made
-                gridView1.ClearSelection();
+                gridControl1.ClearSelection();
                 string strValue = toolStripComboBox3.Text;
                 char[] sep = new char[1];
                 sep.SetValue(' ', 0);
@@ -5571,37 +2773,35 @@ namespace VAGSuite
                         SelectCellsWithValue(dblres);
                     }
                 }
-                gridView1.Focus();
+                gridControl1.Focus();
 
             }
         }
 
         private void SelectCellsWithValue(double value)
         {
-            for (int rh = 0; rh < gridView1.RowCount; rh++)
+            for (int rh = 0; rh < gridControl1.RowCount; rh++)
             {
-                for (int ch = 0; ch < gridView1.Columns.Count; ch++)
+                for (int ch = 0; ch < gridControl1.Columns.Count; ch++)
                 {
                     try
                     {
-                        object ov = gridView1.GetRowCellValue(rh, gridView1.Columns[ch]);
+                        object ov = gridControl1.Rows[rh].Cells[ch].Value;
+                        if (ov == null) continue;
 
-
-                        double val = Convert.ToDouble(ov);
-                        val *= correction_factor;
-                        val += correction_offset;
+                        int rawVal = _dataConversionService.ParseValue(ov.ToString(), m_viewtype);
+                        double val = _dataConversionService.ApplyCorrection(rawVal, correction_factor, correction_offset);
+                        
                         double diff = Math.Abs(val - value);
                         if (diff < 0.009)
                         {
-                            gridView1.SelectCell(rh, gridView1.Columns[ch]);
+                            gridControl1.Rows[rh].Cells[ch].Selected = true;
                         }
-
                     }
                     catch (Exception E)
                     {
                         Console.WriteLine("Failed to select cell: " + E.Message);
                     }
-
                 }
             }
         }
@@ -5618,6 +2818,152 @@ namespace VAGSuite
         private void simpleButton10_Click(object sender, EventArgs e)
         {
             CastReadEvent();
+        }
+
+        private void btnGraph3D_Click(object sender, EventArgs e)
+        {
+            if (m_TableWidth > 1)
+            {
+                nChartControl1.Visible = true;
+                nChartControl2.Visible = false;
+                sliderPanel.Visible = false;
+                
+                // Show 3D overlay buttons
+                simpleButton4.Visible = true;
+                simpleButton5.Visible = true;
+                simpleButton6.Visible = true;
+                simpleButton7.Visible = true;
+                btnToggleOverlay.Visible = true;
+                btnToggleWireframe.Visible = true;
+                btnToggleTooltips.Visible = true;
+                
+                btnGraph3D.Checked = true;
+                btnGraph2D.Checked = false;
+                
+                RefreshMeshGraph();
+            }
+        }
+
+        private void btnGraph2D_Click(object sender, EventArgs e)
+        {
+            nChartControl1.Visible = false;
+            nChartControl2.Visible = true;
+            
+            // Only show slider if it's a 3D map (TableWidth > 1)
+            sliderPanel.Visible = (m_TableWidth > 1);
+
+            // Hide 3D overlay buttons
+            simpleButton4.Visible = false;
+            simpleButton5.Visible = false;
+            simpleButton6.Visible = false;
+            simpleButton7.Visible = false;
+            btnToggleOverlay.Visible = false;
+            btnToggleWireframe.Visible = false;
+            btnToggleTooltips.Visible = false;
+            
+            btnGraph3D.Checked = false;
+            btnGraph2D.Checked = true;
+            
+            UpdateChartControlSlice(GetDataFromGridView(m_isUpsideDown));
+        }
+
+        #region Undo/Redo Implementation
+        
+        /// <summary>
+        /// Handles changes to the undo/redo state by updating UI button states.
+        /// </summary>
+        private void OnUndoRedoStateChanged(object sender, EventArgs e)
+        {
+            UpdateUndoRedoButtonStates();
+        }
+        
+        /// <summary>
+        /// Updates the enabled state of undo/redo buttons based on current stack state.
+        /// </summary>
+        private void UpdateUndoRedoButtonStates()
+        {
+            if (btnUndo != null)
+            {
+                btnUndo.Enabled = _undoRedoService.CanUndo;
+            }
+            if (btnRedo != null)
+            {
+                btnRedo.Enabled = _undoRedoService.CanRedo;
+            }
+        }
+        
+        /// <summary>
+        /// Performs an undo operation and refreshes the display.
+        /// </summary>
+        public void PerformUndo()
+        {
+            byte[] previousState = _undoRedoService.Undo(m_map_content);
+            if (previousState != null)
+            {
+                m_map_content = previousState;
+                m_datasourceMutated = true;
+                simpleButton2.Enabled = true;
+                
+                // Refresh the display
+                ShowTable(m_TableWidth, m_issixteenbit);
+            }
+        }
+        
+        /// <summary>
+        /// Performs a redo operation and refreshes the display.
+        /// </summary>
+        public void PerformRedo()
+        {
+            byte[] nextState = _undoRedoService.Redo(m_map_content);
+            if (nextState != null)
+            {
+                m_map_content = nextState;
+                m_datasourceMutated = true;
+                simpleButton2.Enabled = true;
+                
+                // Refresh the display
+                ShowTable(m_TableWidth, m_issixteenbit);
+            }
+        }
+        
+        /// <summary>
+        /// Clears the undo/redo history.
+        /// </summary>
+        public void ClearUndoRedoHistory()
+        {
+            _undoRedoService.Clear();
+        }
+        
+        /// <summary>
+        /// Event handler for the Undo button click.
+        /// </summary>
+        private void btnUndo_Click(object sender, EventArgs e)
+        {
+            PerformUndo();
+        }
+        
+        /// <summary>
+        /// Event handler for the Redo button click.
+        /// </summary>
+        private void btnRedo_Click(object sender, EventArgs e)
+        {
+            PerformRedo();
+        }
+        
+        #endregion
+
+        /// <summary>
+        /// Event handler for the Delta Mode button click.
+        /// </summary>
+        private void btnDeltaMode_Click(object sender, EventArgs e)
+        {
+            IsDeltaMode = !IsDeltaMode;
+            
+            // Update button checked state
+            if (btnDeltaMode != null)
+            {
+                btnDeltaMode.Checked = m_isDeltaMode;
+            }
         }
 
     }

@@ -4,22 +4,24 @@ using System.Text;
 using System.Xml;
 using System.IO;
 using System.Net.Cache;
-
-
+using System.Web;
 
 namespace VAGSuite
 {
     class msiupdater
     {
         private Version m_currentversion;
-        private string m_customer = "Global";
-        private string m_server = "http://trionic.mobixs.eu/vagedcsuite/";
-        private string m_username = "";
-        private string m_password = "";
         private Version m_NewVersion;
         private string m_apppath = "";
-        private bool m_fromFileLocation = false;
         private bool m_blockauto_updates = false;
+        private bool m_updateavailable = false;
+        
+        // Legacy fields kept for backward compatibility (old server is dead)
+        private string m_customer = "";
+        private string m_username = "";
+        private string m_password = "";
+        private string m_server = ""; // No longer used, kept for compilation
+        private bool m_fromFileLocation = false; // No longer used, kept for compilation
 
         public bool Blockauto_updates
         {
@@ -171,6 +173,169 @@ namespace VAGSuite
             m_NewVersion = new Version("1.0.0.0");
         }
 
+        /// <summary>
+        /// Check for updates using GitHub Releases API
+        /// Verifies against https://api.github.com/repos/skaldamramra/VAGEDCSuite/releases
+        /// </summary>
+        public void CheckForUpdatesGitHub()
+        {
+            if (!m_blockauto_updates)
+            {
+                System.Threading.Thread t = new System.Threading.Thread(GitHubUpdateCheck);
+                t.Start();
+            }
+        }
+
+        private void GitHubUpdateCheck()
+        {
+            string apiUrl = "https://api.github.com/repos/skaldamramra/VAGEDCSuite/releases";
+            string jsonResult = GetPageHTML(apiUrl, 15);
+
+            Console.WriteLine("GitHub API response length: " + (jsonResult?.Length ?? 0));
+            
+            if (!string.IsNullOrEmpty(jsonResult) && jsonResult.StartsWith("["))
+            {
+                try
+                {
+                    List<GitHubRelease> releases = ParseGitHubReleases(jsonResult);
+                    Console.WriteLine("Parsed " + releases.Count + " releases from GitHub");
+                    
+                    Version latestVersion = m_currentversion;
+                    GitHubRelease latestRelease = null;
+                    
+                    foreach (var release in releases)
+                    {
+                        // Include prereleases since there may be no full releases
+                        // if (release.prerelease) continue;
+
+                        Console.WriteLine("Processing release: tag=" + release.tag_name + ", name=" + release.name);
+                        
+                        // Try to parse version from tag_name first, then from name field
+                        string versionString = release.tag_name.TrimStart('v');
+                        Version releaseVersion;
+                        
+                        if (!Version.TryParse(versionString, out releaseVersion))
+                        {
+                            // Try parsing from the name field (e.g., "1.4.0.6" or "v1.4.0.5")
+                            versionString = release.name.TrimStart('v');
+                            if (!Version.TryParse(versionString, out releaseVersion))
+                            {
+                                Console.WriteLine("Could not parse version from: " + release.tag_name + " or " + release.name);
+                                continue;
+                            }
+                        }
+                        
+                        Console.WriteLine("Parsed version: " + releaseVersion + " from " + (versionString));
+                        
+                        // Track the latest version found (always, even if older than current)
+                        if (releaseVersion > latestVersion || latestRelease == null)
+                        {
+                            latestVersion = releaseVersion;
+                            latestRelease = release;
+                        }
+                        
+                        if (releaseVersion > m_currentversion)
+                        {
+                            m_updateavailable = true;
+                            m_NewVersion = releaseVersion;
+                            
+                            // Get release notes URL for the changelog
+                            string notesXmlPath = Apppath + "\\Notes.xml";
+                            WriteReleaseNotesXML(release);
+                            
+                            PumpString("Available version: " + (release.name ?? release.tag_name), true, false, releaseVersion, false, notesXmlPath);
+                            return;
+                        }
+                    }
+
+                    // No newer version found - show informative message with latest remote version
+                    Console.WriteLine("DEBUG: latestRelease=" + (latestRelease != null ? "SET" : "NULL") + ", releases.Count=" + releases.Count);
+                    if (latestRelease != null)
+                    {
+                        string remoteVersion = latestRelease.name ?? latestRelease.tag_name;
+                        Console.WriteLine("DEBUG: m_currentversion=" + m_currentversion + ", latestVersion=" + latestVersion);
+                        if (m_currentversion >= latestVersion)
+                        {
+                            PumpString("You are running the latest version. Remote: " + remoteVersion + ", Yours: " + m_currentversion.ToString(),
+                                false, false, new Version(), false, Apppath + "\\Notes.xml");
+                        }
+                        else
+                        {
+                            // This shouldn't happen since we return early when update found
+                            PumpString("Update available: " + remoteVersion, true, false, latestVersion, false, Apppath + "\\Notes.xml");
+                        }
+                    }
+                    else
+                    {
+                        Console.WriteLine("DEBUG: All releases:");
+                        foreach (var r in releases)
+                        {
+                            Console.WriteLine("  - tag=" + r.tag_name + ", name=" + r.name);
+                        }
+                        PumpString("No parseable releases found on GitHub. (Parsed " + releases.Count + " releases)", false, false, new Version(), false, "");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine("GitHub update check error: " + ex.Message);
+                    PumpString("Error checking for updates: " + ex.Message, false, false, new Version(), false, "");
+                }
+            }
+            else
+            {
+                // GitHub API failed - no fallback since old server is dead
+                PumpString("Could not connect to GitHub. Please check your internet connection.", false, false, new Version(), false, "");
+            }
+        }
+
+        private void WriteReleaseNotesXML(GitHubRelease release)
+        {
+            try
+            {
+                StringBuilder sb = new StringBuilder();
+                sb.AppendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
+                sb.AppendLine("<rss version=\"2.0\">");
+                sb.AppendLine("  <channel>");
+                sb.AppendLine("    <title>VAGEDCSuite Releases</title>");
+                sb.AppendLine("    <link>https://github.com/skaldamramra/VAGEDCSuite/releases</link>");
+                
+                string pubDate = release.published_at;
+                if (!string.IsNullOrEmpty(pubDate))
+                {
+                    try
+                    {
+                        DateTime dt = DateTime.ParseExact(pubDate, "yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture);
+                        pubDate = dt.ToString("ddd, dd MMM yyyy HH:mm:ss GMT", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+                    }
+                    catch
+                    {
+                        pubDate = DateTime.UtcNow.ToString("ddd, dd MMM yyyy HH:mm:ss GMT", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+                    }
+                }
+
+                sb.AppendLine("    <item>");
+                sb.AppendLine("      <title>" + EscapeXml(release.name ?? release.tag_name) + "</title>");
+                sb.AppendLine("      <description>" + EscapeXml(release.body ?? "") + "</description>");
+                sb.AppendLine("      <link>" + EscapeXml(release.html_url) + "</link>");
+                sb.AppendLine("      <pubDate>" + pubDate + "</pubDate>");
+                sb.AppendLine("      <version>" + EscapeXml(release.tag_name) + "</version>");
+                sb.AppendLine("    </item>");
+                
+                sb.AppendLine("  </channel>");
+                sb.AppendLine("</rss>");
+
+                using (StreamWriter xmlfile = new StreamWriter(Apppath + "\\Notes.xml", false, System.Text.Encoding.UTF8, 2048))
+                {
+                    xmlfile.Write(sb.ToString());
+                    xmlfile.Close();
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("Error writing release notes: " + ex.Message);
+            }
+        }
+
         public void CheckForUpdates(string customer, string server, string username, string password, bool FromFile)
         {
             m_server = server;
@@ -187,14 +352,15 @@ namespace VAGSuite
 
         public void ExecuteUpdate(Version ver)
         {
-            string command = "http://trionic.mobixs.eu/vagedcsuite/" + ver.ToString() + "/VAGEDCSuite.msi";
+            // Open the GitHub releases page for manual download
+            string releaseUrl = "https://github.com/skaldamramra/VAGEDCSuite/releases/tag/" + ver.ToString();
             try
             {
-                System.Diagnostics.Process.Start(command);
+                System.Diagnostics.Process.Start(releaseUrl);
             }
             catch (Exception E)
             {
-                PumpString("Exception when checking new update(s): " + E.Message, false, false, new Version(), false, "");
+                PumpString("Exception when opening releases page: " + E.Message, false, false, new Version(), false, "");
             }
         }
 
@@ -215,8 +381,12 @@ namespace VAGSuite
 
             try
             {
+                // Enable TLS 1.2 for GitHub API
+                try { System.Net.ServicePointManager.SecurityProtocol = (System.Net.SecurityProtocolType)3072; } catch { }
+
                 // Setup our Web request
-                System.Net.WebRequest request = System.Net.WebRequest.Create(pageUrl);
+                System.Net.HttpWebRequest request = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(pageUrl);
+                request.UserAgent = "VAGEDCSuite-Updater";
                 HttpRequestCachePolicy noCachePolicy = new HttpRequestCachePolicy(HttpRequestCacheLevel.NoCacheNoStore);
                 request.CachePolicy = noCachePolicy;
                 try
@@ -243,6 +413,7 @@ namespace VAGSuite
             catch (Exception ex)
             {
                 // Error occured grabbing data, return empty string.
+                Console.WriteLine("GetPageHTML Error [" + pageUrl + "]: " + ex.Message);
                 PumpString("An error occurred while retrieving the HTML content. " + ex.Message, false, false, new Version(), false, "");
                 return "";
             }
@@ -407,14 +578,221 @@ namespace VAGSuite
 
         internal string GetReleaseNotes()
         {
-            string URLString = "http://trionic.mobixs.eu/vagedcsuite/Notes.xml";
-            string XMLResult = GetPageHTML(URLString, 10);
-            using (StreamWriter xmlfile = new StreamWriter(Apppath + "\\Notes.xml", false, System.Text.Encoding.ASCII, 2048))
+            // Use GitHub Releases API
+            string githubUrl = "https://api.github.com/repos/skaldamramra/VAGEDCSuite/releases";
+            string jsonResult = GetPageHTML(githubUrl, 15);
+            Console.WriteLine("GitHub JSON Result Length: " + (jsonResult != null ? jsonResult.Length.ToString() : "null"));
+            
+            if (!string.IsNullOrEmpty(jsonResult) && jsonResult.StartsWith("["))
             {
-                xmlfile.Write(XMLResult);
+                // Convert GitHub JSON to RSS-like XML format
+                string xmlResult = ConvertGitHubReleasesToXML(jsonResult);
+                Console.WriteLine("Generated XML (first 500 chars): " + (xmlResult.Length > 500 ? xmlResult.Substring(0, 500) : xmlResult));
+                WriteNotesXML(xmlResult);
+                return Apppath + "\\Notes.xml";
+            }
+            else
+            {
+                Console.WriteLine("GitHub JSON Result is invalid or empty. Starts with: " + (jsonResult != null && jsonResult.Length > 0 ? jsonResult[0].ToString() : "N/A"));
+                
+                // Return minimal XML if GitHub fails - no fallback since old server is dead
+                string errorXml = "<?xml version=\"1.0\"?><rss><channel><item><title>Could not load release notes</title><description>Please check your internet connection.</description></item></channel></rss>";
+                WriteNotesXML(errorXml);
+                return Apppath + "\\Notes.xml";
+            }
+        }
+
+        private void WriteNotesXML(string content)
+        {
+            using (StreamWriter xmlfile = new StreamWriter(Apppath + "\\Notes.xml", false, System.Text.Encoding.UTF8, 2048))
+            {
+                xmlfile.Write(content);
                 xmlfile.Close();
             }
-            return Apppath + "\\Notes.xml";
         }
+
+        private string ConvertGitHubReleasesToXML(string json)
+        {
+            try
+            {
+                List<GitHubRelease> releases = ParseGitHubReleases(json);
+                
+                StringBuilder sb = new StringBuilder();
+                sb.AppendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
+                sb.AppendLine("<rss version=\"2.0\">");
+                sb.AppendLine("  <channel>");
+                sb.AppendLine("    <title>VAGEDCSuite Releases</title>");
+                sb.AppendLine("    <link>https://github.com/skaldamramra/VAGEDCSuite/releases</link>");
+                
+                foreach (var release in releases)
+                {
+                    string pubDate = release.published_at;
+                    if (!string.IsNullOrEmpty(pubDate))
+                    {
+                        try
+                        {
+                            DateTime dt = DateTime.ParseExact(pubDate, "yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture);
+                            pubDate = dt.ToString("ddd, dd MMM yyyy HH:mm:ss GMT", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+                        }
+                        catch
+                        {
+                            pubDate = DateTime.UtcNow.ToString("ddd, dd MMM yyyy HH:mm:ss GMT", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+                        }
+                    }
+                    
+                    sb.AppendLine("    <item>");
+                    sb.AppendLine("      <title>" + EscapeXml(release.name ?? release.tag_name) + "</title>");
+                    sb.AppendLine("      <description>" + EscapeXml(release.body ?? "") + "</description>");
+                    sb.AppendLine("      <link>" + EscapeXml(release.html_url) + "</link>");
+                    sb.AppendLine("      <pubDate>" + pubDate + "</pubDate>");
+                    sb.AppendLine("      <version>" + EscapeXml(release.tag_name) + "</version>");
+                    sb.AppendLine("    </item>");
+                }
+                
+                sb.AppendLine("  </channel>");
+                sb.AppendLine("</rss>");
+                
+                return sb.ToString();
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("Error converting GitHub releases: " + ex.Message);
+                // Return minimal valid XML
+                return "<?xml version=\"1.0\"?><rss><channel><item><title>Error loading releases</title></item></channel></rss>";
+            }
+        }
+
+        private List<GitHubRelease> ParseGitHubReleases(string json)
+        {
+            List<GitHubRelease> releases = new List<GitHubRelease>();
+            
+            // Simple JSON parsing without external libraries
+            int pos = 0;
+            while (pos < json.Length)
+            {
+                // Find start of object
+                int objStart = json.IndexOf("{", pos);
+                if (objStart < 0) break;
+                
+                // Find matching closing brace
+                int braceCount = 1;
+                int objEnd = objStart + 1;
+                while (objEnd < json.Length && braceCount > 0)
+                {
+                    if (json[objEnd] == '{') braceCount++;
+                    else if (json[objEnd] == '}') braceCount--;
+                    objEnd++;
+                }
+                
+                if (braceCount == 0)
+                {
+                    string objJson = json.Substring(objStart, objEnd - objStart);
+                    GitHubRelease release = ParseGitHubReleaseObject(objJson);
+                    if (release != null)
+                    {
+                        releases.Add(release);
+                    }
+                    pos = objEnd;
+                }
+                else
+                {
+                    break;
+                }
+            }
+            
+            return releases;
+        }
+
+        private GitHubRelease ParseGitHubReleaseObject(string json)
+        {
+            GitHubRelease release = new GitHubRelease();
+            
+            // Parse tag_name
+            release.tag_name = ExtractJsonString(json, "tag_name");
+            
+            // Parse name (fallback to tag_name if empty)
+            release.name = ExtractJsonString(json, "name");
+            if (string.IsNullOrEmpty(release.name))
+            {
+                release.name = release.tag_name;
+            }
+            
+            // Parse body
+            release.body = ExtractJsonString(json, "body");
+            
+            // Parse html_url
+            release.html_url = ExtractJsonString(json, "html_url");
+            
+            // Parse published_at
+            release.published_at = ExtractJsonString(json, "published_at");
+            
+            return release;
+        }
+
+        private string ExtractJsonString(string json, string key)
+        {
+            string searchKey = "\"" + key + "\"";
+            int keyPos = json.IndexOf(searchKey);
+            if (keyPos < 0) return "";
+
+            int colonPos = json.IndexOf(":", keyPos + searchKey.Length);
+            if (colonPos < 0) return "";
+
+            int valueStart = colonPos + 1;
+            while (valueStart < json.Length && (char.IsWhiteSpace(json[valueStart]) || json[valueStart] == '\r' || json[valueStart] == '\n')) valueStart++;
+
+            if (valueStart >= json.Length) return "";
+
+            if (json[valueStart] == '"')
+            {
+                int valueEnd = valueStart + 1;
+                StringBuilder sb = new StringBuilder();
+                while (valueEnd < json.Length)
+                {
+                    if (json[valueEnd] == '\\' && valueEnd + 1 < json.Length)
+                    {
+                        char escaped = json[valueEnd + 1];
+                        if (escaped == 'n') sb.Append('\n');
+                        else if (escaped == 'r') sb.Append('\r');
+                        else if (escaped == 't') sb.Append('\t');
+                        else sb.Append(escaped);
+                        valueEnd += 2;
+                    }
+                    else if (json[valueEnd] == '"') break;
+                    else
+                    {
+                        sb.Append(json[valueEnd]);
+                        valueEnd++;
+                    }
+                }
+                return sb.ToString();
+            }
+            else
+            {
+                int valueEnd = valueStart;
+                while (valueEnd < json.Length && json[valueEnd] != ',' && json[valueEnd] != '}' && json[valueEnd] != ']' && !char.IsWhiteSpace(json[valueEnd])) valueEnd++;
+                return json.Substring(valueStart, valueEnd - valueStart).Trim();
+            }
+        }
+
+        private string EscapeXml(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return "";
+            StringBuilder sb = new StringBuilder(text);
+            sb.Replace('&', '\0').Replace("&", "&"); // Temporary placeholder
+            // Properly escape XML characters
+            return System.Security.SecurityElement.Escape(text);
+        }
+    }
+
+    public class GitHubRelease
+    {
+        public string id { get; set; }
+        public string tag_name { get; set; }
+        public string name { get; set; }
+        public string body { get; set; }
+        public string html_url { get; set; }
+        public string published_at { get; set; }
+        public bool prerelease { get; set; }
     }
 }

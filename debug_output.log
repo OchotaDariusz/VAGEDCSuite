@@ -1,0 +1,19 @@
+DEBUG: InitializeKryptonStatusBar called
+DEBUG: StatusStrip RenderMode: ManagerRenderMode
+DEBUG: StatusStrip BackColor: Color [A=255, R=30, G=30, B=30]
+DEBUG: StatusStrip Parent: frmMain
+DEBUG: StatusStrip Item Count: 9
+???? [DEBUG] InitializeSymbolGrid: Starting KryptonTreeView initialization...
+???? [DEBUG] InitializeSymbolGrid: Adding TreeView to pageSymbols container.
+Unknown map id: D5D4 len 0002 at address 0000088E
+Unknown map id: D5D4 len 0002 at address 000008E0
+Added 16 because of z axis 0004DBF6
+Added 16 because of z axis 0006DBF6
+???? [DEBUG] UpdateSymbolList: Building hierarchical tree...
+???? [DEBUG] UpdateSymbolList: Clearing existing nodes...
+???? [DEBUG] UpdateSymbolList: Processed 816 symbols. Expanding tree...
+???? [DEBUG] UpdateSymbolList: Ending update...
+???? [DEBUG] UpdateSymbolList: Tree built successfully.
+tdi41_chkfixed: 0 / 11
+tdi41_chkmatch: 8 / 11
+Checksum V4.1 matched

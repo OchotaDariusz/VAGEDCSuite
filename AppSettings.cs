@@ -116,6 +116,42 @@ namespace VAGSuite
             }
         }
 
+        private bool m_useVAGEDCDarkTheme = false;
+
+        public bool UseVAGEDCDarkTheme
+        {
+            get { return m_useVAGEDCDarkTheme; }
+            set
+            {
+                m_useVAGEDCDarkTheme = value;
+                SaveRegistrySetting("UseVAGEDCDarkTheme", m_useVAGEDCDarkTheme ? "1" : "0");
+            }
+        }
+
+        private bool m_ShowMapDescriptions = true;
+
+        public bool ShowMapDescriptions
+        {
+            get { return m_ShowMapDescriptions; }
+            set
+            {
+                m_ShowMapDescriptions = value;
+                SaveRegistrySetting("ShowMapDescriptions", m_ShowMapDescriptions);
+            }
+        }
+
+        private bool m_ShowEOITooltips = true;
+
+        public bool ShowEOITooltips
+        {
+            get { return m_ShowEOITooltips; }
+            set
+            {
+                m_ShowEOITooltips = value;
+                SaveRegistrySetting("ShowEOITooltips", m_ShowEOITooltips);
+            }
+        }
+
        
 
         private bool m_SynchronizeMapviewers = true;
@@ -539,6 +575,18 @@ namespace VAGSuite
                             else if (a == "Skinname")
                             {
                                 m_skinname = Settings.GetValue(a).ToString();
+                            }
+                            else if (a == "UseVAGEDCDarkTheme")
+                            {
+                                m_useVAGEDCDarkTheme = Settings.GetValue(a).ToString() == "1";
+                            }
+                            else if (a == "ShowMapDescriptions")
+                            {
+                                m_ShowMapDescriptions = Convert.ToBoolean(Settings.GetValue(a).ToString());
+                            }
+                            else if (a == "ShowEOITooltips")
+                            {
+                                m_ShowEOITooltips = Convert.ToBoolean(Settings.GetValue(a).ToString());
                             }
                             else if (a == "RequestProjectNotes")
                             {

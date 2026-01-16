@@ -3,15 +3,16 @@ using System.Drawing;
 using System.Collections;
 using System.ComponentModel;
 using System.Windows.Forms;
-
 using Be.Windows.Forms;
+using ComponentFactory.Krypton.Toolkit;
+using VAGSuite.Theming;
 
 namespace VAGSuite
 {
 	/// <summary>
 	/// Summary description for FormFind.
 	/// </summary>
-    public class FormFind : DevExpress.XtraEditors.XtraForm
+    public class FormFind : KryptonForm
 	{
 		private Be.Windows.Forms.HexBox hexBox;
 		private System.Windows.Forms.TextBox txtString;
@@ -32,14 +33,40 @@ namespace VAGSuite
 			// Required for Windows Form Designer support
 			//
 			InitializeComponent();
+			ApplyThemeToForm();
 
 			rbString.CheckedChanged += new EventHandler(rb_CheckedChanged);
 			rbHex.CheckedChanged += new EventHandler(rb_CheckedChanged);
 
-//			rbString.Enter += new EventHandler(rbString_Enter);
-//			rbHex.Enter += new EventHandler(rbHex_Enter);
+ //			rbString.Enter += new EventHandler(rbString_Enter);
+ //			rbHex.Enter += new EventHandler(rbHex_Enter);
 
 			hexBox.ByteProvider = new DynamicByteProvider(  new System.Collections.Generic.List<byte>() );
+		}
+
+		private void ApplyThemeToForm()
+		{
+			var theme = VAGEDCThemeManager.Instance.CurrentTheme;
+			
+			// Apply VAGEDC Dark skin colors to non-Krypton controls
+			label1.ForeColor = VAGEDCColorPalette.Primary500; // VAGEDC Dark Blue #007ACC
+			
+			// Apply to radio buttons
+			rbString.ForeColor = theme.TextPrimary;
+			rbHex.ForeColor = theme.TextPrimary;
+			
+			// Apply to textbox
+			txtString.BackColor = theme.ControlBackground;
+			txtString.ForeColor = theme.TextPrimary;
+			
+			// Apply to buttons
+			btnOK.BackColor = theme.ControlBackground;
+			btnOK.ForeColor = theme.TextPrimary;
+			btnCancel.BackColor = theme.ControlBackground;
+			btnCancel.ForeColor = theme.TextPrimary;
+			
+			// Apply to groupBox (non-Krypton)
+			groupBox1.BackColor = theme.PanelBackground;
 		}
 
 		/// <summary>
@@ -130,7 +157,6 @@ namespace VAGSuite
             // btnOK
             // 
             this.btnOK.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right)));
-            this.btnOK.DialogResult = System.Windows.Forms.DialogResult.Cancel;
             this.btnOK.Location = new System.Drawing.Point(245, 211);
             this.btnOK.Name = "btnOK";
             this.btnOK.Size = new System.Drawing.Size(75, 23);
@@ -160,8 +186,6 @@ namespace VAGSuite
             // FormFind
             // 
             this.AcceptButton = this.btnOK;
-            this.Appearance.Font = new System.Drawing.Font("Tahoma", 8.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
-            this.Appearance.Options.UseFont = true;
             this.AutoScaleBaseSize = new System.Drawing.Size(5, 14);
             this.CancelButton = this.btnCancel;
             this.ClientSize = new System.Drawing.Size(336, 246);
@@ -199,22 +223,22 @@ namespace VAGSuite
 			}
 		}
 
-        private byte[] CollectionToArray(System.Collections.Generic.List<byte> list)
-        {
-            byte[] retval = new byte[list.Count];
-            int i = 0;
-            try
-            {
-                foreach (byte b in list)
-                {
-                    retval[i++] = b;
-                }
-            }
-            catch (Exception)
-            {
-            }
-            return retval;
-        }
+		private byte[] CollectionToArray(System.Collections.Generic.List<byte> list)
+		{
+			byte[] retval = new byte[list.Count];
+			int i = 0;
+			try
+			{
+				foreach (byte b in list)
+				{
+					retval[i++] = b;
+				}
+			}
+			catch (Exception)
+			{
+			}
+			return retval;
+		}
 
 		private void rb_CheckedChanged(object sender, System.EventArgs e)
 		{

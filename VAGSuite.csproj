@@ -1,5 +1,5 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
-<Project ToolsVersion="4.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+<Project ToolsVersion="3.5" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <PropertyGroup>
     <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
     <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
@@ -10,29 +10,9 @@
     <AppDesignerFolder>Properties</AppDesignerFolder>
     <RootNamespace>VAGSuite</RootNamespace>
     <AssemblyName>VAGSuite</AssemblyName>
-    <TargetFrameworkVersion>v3.5</TargetFrameworkVersion>
+    <TargetFrameworkVersion>v4.0</TargetFrameworkVersion>
     <FileAlignment>512</FileAlignment>
-    <ApplicationIcon>gnome.ico</ApplicationIcon>
-    <FileUpgradeFlags>
-    </FileUpgradeFlags>
-    <UpgradeBackupLocation>
-    </UpgradeBackupLocation>
-    <OldToolsVersion>3.5</OldToolsVersion>
-    <PublishUrl>veröffentlichen\</PublishUrl>
-    <Install>true</Install>
-    <InstallFrom>Disk</InstallFrom>
-    <UpdateEnabled>false</UpdateEnabled>
-    <UpdateMode>Foreground</UpdateMode>
-    <UpdateInterval>7</UpdateInterval>
-    <UpdateIntervalUnits>Days</UpdateIntervalUnits>
-    <UpdatePeriodically>false</UpdatePeriodically>
-    <UpdateRequired>false</UpdateRequired>
-    <MapFileExtensions>true</MapFileExtensions>
-    <ApplicationRevision>0</ApplicationRevision>
-    <ApplicationVersion>1.0.0.%2a</ApplicationVersion>
-    <IsWebBootstrapper>false</IsWebBootstrapper>
-    <UseApplicationTrust>false</UseApplicationTrust>
-    <BootstrapperEnabled>true</BootstrapperEnabled>
+    <ApplicationIcon>vagedc.ico</ApplicationIcon>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
     <DebugSymbols>true</DebugSymbols>
@@ -54,51 +34,155 @@
   <ItemGroup>
     <Reference Include="Be.Windows.Forms.HexBox, Version=1.4.8.23985, Culture=neutral, PublicKeyToken=e0e5adf0ebc99863, processorArchitecture=MSIL">
       <SpecificVersion>False</SpecificVersion>
-      <HintPath>..\Be.HexEditor.148\Be.HexEditor.148\bin\Be.Windows.Forms.HexBox.dll</HintPath>
+      <HintPath>temp_docs\dll_backup\Be.Windows.Forms.HexBox.dll</HintPath>
     </Reference>
-    <Reference Include="DevExpress.BonusSkins.v11.2, Version=11.2.7.0, Culture=neutral, PublicKeyToken=95fc6c5621878f0a, processorArchitecture=MSIL" />
-    <Reference Include="DevExpress.Charts.v11.2.Core, Version=11.2.7.0, Culture=neutral, PublicKeyToken=b88d1754d700e49a, processorArchitecture=MSIL" />
-    <Reference Include="DevExpress.Data.v11.2, Version=11.2.7.0, Culture=neutral, PublicKeyToken=b88d1754d700e49a, processorArchitecture=MSIL" />
-    <Reference Include="DevExpress.Printing.v11.2.Core, Version=11.2.7.0, Culture=neutral, PublicKeyToken=b88d1754d700e49a" />
-    <Reference Include="DevExpress.Utils.v11.2, Version=11.2.7.0, Culture=neutral, PublicKeyToken=b88d1754d700e49a, processorArchitecture=MSIL" />
-    <Reference Include="DevExpress.XtraBars.v11.2, Version=11.2.7.0, Culture=neutral, PublicKeyToken=b88d1754d700e49a, processorArchitecture=MSIL" />
-    <Reference Include="DevExpress.XtraCharts.v11.2, Version=11.2.7.0, Culture=neutral, PublicKeyToken=b88d1754d700e49a, processorArchitecture=MSIL" />
-    <Reference Include="DevExpress.XtraCharts.v11.2.Design, Version=11.2.7.0, Culture=neutral, PublicKeyToken=b88d1754d700e49a, processorArchitecture=MSIL" />
-    <Reference Include="DevExpress.XtraCharts.v11.2.UI, Version=11.2.7.0, Culture=neutral, PublicKeyToken=b88d1754d700e49a, processorArchitecture=MSIL" />
-    <Reference Include="DevExpress.XtraEditors.v11.2, Version=11.2.7.0, Culture=neutral, PublicKeyToken=b88d1754d700e49a, processorArchitecture=MSIL" />
-    <Reference Include="DevExpress.XtraGrid.v11.2, Version=11.2.7.0, Culture=neutral, PublicKeyToken=b88d1754d700e49a, processorArchitecture=MSIL" />
-    <Reference Include="DevExpress.XtraLayout.v11.2, Version=11.2.7.0, Culture=neutral, PublicKeyToken=b88d1754d700e49a" />
-    <Reference Include="Microsoft.Office.Interop.Excel, Version=12.0.0.0, Culture=neutral, PublicKeyToken=71e9bce111e9429c" />
+    <Reference Include="CsvHelper, Version=2.0.0.0, Culture=neutral, PublicKeyToken=8c4959082be5c823, processorArchitecture=MSIL">
+      <HintPath>packages\CsvHelper.2.16.3.0\lib\net35\CsvHelper.dll</HintPath>
+    </Reference>
+    <Reference Include="Microsoft.Office.Interop.Excel, Version=12.0.0.0, Culture=neutral, PublicKeyToken=71e9bce111e9429c">
+      <SpecificVersion>False</SpecificVersion>
+      <HintPath>temp_docs\dll_backup\Microsoft.Office.Interop.Excel.dll</HintPath>
+    </Reference>
     <Reference Include="Microsoft.Office.Tools.Excel.v9.0, Version=9.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a, processorArchitecture=MSIL" />
     <Reference Include="Microsoft.Office.Tools.v9.0, Version=9.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a, processorArchitecture=MSIL" />
-    <Reference Include="Nevron.Chart, Version=9.5.11.12, Culture=neutral, PublicKeyToken=2961c51bb98125d2, processorArchitecture=MSIL" />
-    <Reference Include="Nevron.Chart.WinForm, Version=9.5.11.12, Culture=neutral, PublicKeyToken=c9bd8998e981e4ee, processorArchitecture=MSIL" />
-    <Reference Include="Nevron.Presentation, Version=9.5.11.12, Culture=neutral, PublicKeyToken=6656c5d1103e75cc, processorArchitecture=MSIL" />
-    <Reference Include="Nevron.System, Version=9.5.11.12, Culture=neutral, PublicKeyToken=6a987feae5e496fd, processorArchitecture=MSIL" />
+    <Reference Include="ZedGraph, Version=5.1.7.430, Culture=neutral, PublicKeyToken=02a83cbd123fcd60, processorArchitecture=MSIL">
+      <HintPath>packages\ZedGraph.5.1.7\lib\net35-Client\ZedGraph.dll</HintPath>
+      <Private>True</Private>
+    </Reference>
+    <Reference Include="OpenTK, Version=3.3.3.0, Culture=neutral, PublicKeyToken=bad199fe84eb3df4, processorArchitecture=MSIL">
+      <HintPath>packages\OpenTK.3.3.3\lib\net20\OpenTK.dll</HintPath>
+      <Private>True</Private>
+    </Reference>
+    <Reference Include="OpenTK.GLControl, Version=3.3.3.0, Culture=neutral, PublicKeyToken=bad199fe84eb3df4, processorArchitecture=MSIL">
+      <HintPath>packages\OpenTK.GLControl.3.3.3\lib\net20\OpenTK.GLControl.dll</HintPath>
+      <Private>True</Private>
+    </Reference>
     <Reference Include="System" />
-    <Reference Include="System.Core">
-      <RequiredTargetFramework>3.5</RequiredTargetFramework>
-    </Reference>
+    <Reference Include="System.Core" />
     <Reference Include="System.Design" />
-    <Reference Include="System.Xml.Linq">
-      <RequiredTargetFramework>3.5</RequiredTargetFramework>
-    </Reference>
-    <Reference Include="System.Data.DataSetExtensions">
-      <RequiredTargetFramework>3.5</RequiredTargetFramework>
-    </Reference>
+    <Reference Include="System.Xml.Linq" />
+    <Reference Include="System.Data.DataSetExtensions" />
     <Reference Include="System.Data" />
     <Reference Include="System.Deployment" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Xml" />
+    <Reference Include="ComponentFactory.Krypton.Toolkit">
+      <HintPath>lib\Krypton\ComponentFactory.Krypton.Toolkit.dll</HintPath>
+    </Reference>
+    <Reference Include="ComponentFactory.Krypton.Ribbon">
+      <HintPath>lib\Krypton\ComponentFactory.Krypton.Ribbon.dll</HintPath>
+    </Reference>
+    <Reference Include="ComponentFactory.Krypton.Navigator">
+      <HintPath>lib\Krypton\ComponentFactory.Krypton.Navigator.dll</HintPath>
+    </Reference>
+    <Reference Include="ComponentFactory.Krypton.Docking">
+      <HintPath>lib\Krypton\ComponentFactory.Krypton.Docking.dll</HintPath>
+    </Reference>
+    <Reference Include="ComponentFactory.Krypton.Workspace">
+      <HintPath>lib\Krypton\ComponentFactory.Krypton.Workspace.dll</HintPath>
+    </Reference>
+    <Reference Include="ComponentFactory.Krypton.Design">
+      <HintPath>lib\Krypton\ComponentFactory.Krypton.Design.dll</HintPath>
+    </Reference>
+    <Reference Include="AdvancedDataGridView">
+      <HintPath>packages\DG.AdvancedDataGridView.1.2.30115.18\lib\net40\AdvancedDataGridView.dll</HintPath>
+    </Reference>
   </ItemGroup>
   <ItemGroup>
+    <Reference Include="nunit.framework, Version=2.6.4.0, Culture=neutral, PublicKeyToken=96dd096d9f64dab, processorArchitecture=MSIL">
+      <SpecificVersion>False</SpecificVersion>
+      <HintPath>C:\Users\ebircak.HQ\.nuget\packages\nunit\2.6.4\lib\nunit.framework.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="DebugMapComparison.cs" />
+    <Compile Include="MapViewerEventArgs\AxisEditorRequestedEventArgs.cs" />
+    <Compile Include="MapViewerEventArgs\ViewTypeChangedEventArgs.cs" />
+    <Compile Include="MapViewerEventArgs\AxisLockEventArgs.cs" />
+    <Compile Include="MapViewerEventArgs\SliderMoveEventArgs.cs" />
+    <Compile Include="MapViewerEventArgs\SplitterMovedEventArgs.cs" />
+    <Compile Include="MapViewerEventArgs\CellSelectionChangedEventArgs.cs" />
+    <Compile Include="MapViewerEventArgs\ReadFromSRAMEventArgs.cs" />
+    <Compile Include="MapViewerEventArgs\WriteToSRAMEventArgs.cs" />
+    <Compile Include="MapViewerEventArgs\ReadSymbolEventArgs.cs" />
+    <Compile Include="MapViewerEventArgs\SaveSymbolEventArgs.cs" />
+    <Compile Include="MapViewerEventArgs\GraphSelectionChangedEventArgs.cs" />
+    <Compile Include="MapViewerEventArgs\SurfaceGraphViewChangedEventArgs.cs" />
+    <Compile Include="MapViewerEventArgs\SurfaceGraphViewChangedEventArgsEx.cs" />
+    <Compile Include="MapViewerEnums.cs" />
+    <Compile Include="Models\EOIMap.cs" />
+    <Compile Include="Models\DurationMapSet.cs" />
+    <Compile Include="Models\EOICalculationResult.cs" />
+    <Compile Include="Models\MapData.cs" />
+    <Compile Include="Models\MapMetadata.cs" />
+    <Compile Include="Models\AxisData.cs" />
+    <Compile Include="Models\ViewConfiguration.cs" />
+    <Compile Include="Models\MapViewerState.cs" />
+    <Compile Include="Theming\VAGEDCColorPalette.cs" />
+    <Compile Include="Theming\VAGEDCTheme.cs" />
+    <Compile Include="Theming\VAGEDCThemeManager.cs" />
     <Compile Include="AppSettings.cs" />
     <Compile Include="AxisHelper.cs" />
     <Compile Include="CellHelper.cs" />
     <Compile Include="CellHelperCollection.cs" />
     <Compile Include="ChecksumResultDetails.cs" />
     <Compile Include="CodeBlock.cs" />
+    <Compile Include="Services\IEOICalculatorService.cs" />
+    <Compile Include="Services\EOICalculatorService.cs" />
+    <Compile Include="Services\FileOperationsManager.cs" />
+    <Compile Include="Services\ChecksumService.cs" />
+    <Compile Include="Services\MapViewerCoordinator.cs" />
+    <Compile Include="Services\ImportExportService.cs" />
+    <Compile Include="Services\FileComparisonService.cs" />
+    <Compile Include="Services\ViewSynchronizationService.cs" />
+    <Compile Include="Services\TransactionService.cs" />
+    <Compile Include="Services\MapViewerService.cs" />
+    <Compile Include="Services\ProjectService.cs" />
+    <Compile Include="Services\ExportService.cs" />
+    <Compile Include="Services\QuickAccessService.cs" />
+    <Compile Include="Services\SearchService.cs" />
+    <Compile Include="Services\LayoutService.cs" />
+    <Compile Include="Services\FirmwareService.cs" />
+    <Compile Include="Services\LaunchControlService.cs" />
+    <Compile Include="Services\SmokeLimiterService.cs" />
+    <Compile Include="Services\ProjectRebuildService.cs" />
+    <Compile Include="Services\TurboCompressorService.cs" />
+    <Compile Include="Services\MapDescriptionService.cs" />
+    <Compile Include="Services\TooltipService.cs" />
+    <Compile Include="Services\WrappedTooltipForm.cs" />
+    <Compile Include="Services\IDataConversionService.cs" />
+    <Compile Include="Services\DataConversionService.cs" />
+    <Compile Include="Services\IMapRenderingService.cs" />
+    <Compile Include="Services\MapRenderingService.cs" />
+    <Compile Include="Rendering\CompressorMapRenderer.cs" />
+    <Compile Include="Services\IChartService.cs" />
+    <Compile Include="Services\ChartService.cs" />
+    <Compile Include="Services\IClipboardService.cs" />
+    <Compile Include="Services\ClipboardService.cs" />
+    <Compile Include="Services\ISmoothingService.cs" />
+    <Compile Include="Services\SelectionAnalyzer.cs" />
+    <Compile Include="Services\SmoothingService.cs" />
+    <Compile Include="Services\IMapOperationService.cs" />
+    <Compile Include="Services\MapOperationService.cs" />
+    <Compile Include="Services\IMapValidationService.cs" />
+    <Compile Include="Services\MapValidationService.cs" />
+    <Compile Include="Services\IUndoRedoService.cs" />
+    <Compile Include="Services\UndoRedoService.cs" />
+    <Compile Include="Services\MapViewerController.cs" />
+    <Compile Include="Services\IMapDataService.cs" />
+    <Compile Include="Services\MapDataService.cs" />
+    <Compile Include="Components\MapGridComponent.cs" />
+    <Compile Include="Components\Chart3DComponent.cs" />
+    <Compile Include="Components\Chart2DComponent.cs" />
+    <Compile Include="Helpers\BilinearInterpolator.cs" />
+    <Compile Include="Helpers\EOIMapFinder.cs" />
+    <Compile Include="Helpers\EOICalculator.cs" />
+    <Compile Include="Helpers\SymbolQueryHelper.cs" />
+    <Compile Include="Models\TurboAnalysisModels.cs" />
+    <Compile Include="MapDetectionRules.cs" />
+    <Compile Include="MapRuleRepository.cs" />
+    <Compile Include="MapDetectionEngine.cs" />
     <Compile Include="CompareResults.cs">
       <SubType>UserControl</SubType>
     </Compile>
@@ -219,6 +303,12 @@
     <Compile Include="frmEEPromEditor.Designer.cs">
       <DependentUpon>frmEEPromEditor.cs</DependentUpon>
     </Compile>
+    <Compile Include="frmEOICalculator.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="frmEOICalculator.Designer.cs">
+      <DependentUpon>frmEOICalculator.cs</DependentUpon>
+    </Compile>
     <Compile Include="frmFirmwareInfo.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -237,6 +327,23 @@
     <Compile Include="frmMain.Designer.cs">
       <DependentUpon>frmMain.cs</DependentUpon>
     </Compile>
+    <Compile Include="frmMain.KryptonDocking.cs">
+      <DependentUpon>frmMain.cs</DependentUpon>
+    </Compile>
+    <Compile Include="frmMain.KryptonRibbon.cs">
+      <DependentUpon>frmMain.cs</DependentUpon>
+    </Compile>
+    <Compile Include="frmMain.LayoutConstants.cs" />
+    <Compile Include="frmMain.SymbolList.cs">
+      <DependentUpon>frmMain.cs</DependentUpon>
+    </Compile>
+    <Compile Include="frmMain.KryptonStatus.cs">
+      <DependentUpon>frmMain.cs</DependentUpon>
+    </Compile>
+    <Compile Include="frmMain.DesignerHelpers.cs" />
+    <Compile Include="frmMain.DesignerInit.cs" />
+    <Compile Include="frmMain.DesignerInit2.cs" />
+    <Compile Include="frmMain.DesignerLayout.cs" />
     <Compile Include="frmPartNumberList.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -284,6 +391,12 @@
     </Compile>
     <Compile Include="frmRebuildFileParameters.designer.cs">
       <DependentUpon>frmRebuildFileParameters.cs</DependentUpon>
+    </Compile>
+    <Compile Include="frmTurboCompressorAnalysis.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="frmTurboCompressorAnalysis.Designer.cs">
+      <DependentUpon>frmTurboCompressorAnalysis.cs</DependentUpon>
     </Compile>
     <Compile Include="frmSearchMaps.cs">
       <SubType>Form</SubType>
@@ -395,6 +508,9 @@
     <EmbeddedResource Include="frmEEPromEditor.resx">
       <DependentUpon>frmEEPromEditor.cs</DependentUpon>
     </EmbeddedResource>
+    <EmbeddedResource Include="frmEOICalculator.resx">
+      <DependentUpon>frmEOICalculator.cs</DependentUpon>
+    </EmbeddedResource>
     <EmbeddedResource Include="frmFirmwareInfo.resx">
       <DependentUpon>frmFirmwareInfo.cs</DependentUpon>
     </EmbeddedResource>
@@ -434,6 +550,9 @@
     <EmbeddedResource Include="frmRebuildFileParameters.resx">
       <DependentUpon>frmRebuildFileParameters.cs</DependentUpon>
     </EmbeddedResource>
+    <EmbeddedResource Include="frmTurboCompressorAnalysis.resx">
+      <DependentUpon>frmTurboCompressorAnalysis.cs</DependentUpon>
+    </EmbeddedResource>
     <EmbeddedResource Include="frmSearchMaps.resx">
       <DependentUpon>frmSearchMaps.cs</DependentUpon>
     </EmbeddedResource>
@@ -461,7 +580,7 @@
     <EmbeddedResource Include="MapViewerEx.resx">
       <DependentUpon>MapViewerEx.cs</DependentUpon>
     </EmbeddedResource>
-    <EmbeddedResource Include="Properties\licenses.licx" />
+    <None Include="Properties\licenses.licx" />
     <EmbeddedResource Include="Properties\Resources.resx">
       <Generator>ResXFileCodeGenerator</Generator>
       <LastGenOutput>Resources.Designer.cs</LastGenOutput>
@@ -473,8 +592,9 @@
     <Compile Include="Properties\Resources.Designer.cs">
       <AutoGen>True</AutoGen>
       <DependentUpon>Resources.resx</DependentUpon>
-      <DesignTime>True</DesignTime>
     </Compile>
+    <None Include="app.config" />
+    <None Include="packages.config" />
     <None Include="Properties\Settings.settings">
       <Generator>SettingsSingleFileGenerator</Generator>
       <LastGenOutput>Settings.Designer.cs</LastGenOutput>
@@ -501,22 +621,101 @@
     <Compile Include="XDFWriter.cs" />
   </ItemGroup>
   <ItemGroup>
-    <Content Include="gnome.ico" />
+    <Content Include="Docs\EDC15P_Descriptions.xml">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Docs\EDC15PSuite manual.pdf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Docs\VAG EDC15P.pdf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Compile Include="Tests\DataConversionServiceTests.cs" />
+    <Compile Include="Tests\MapRenderingServiceTests.cs" />
+    <Compile Include="Tests\ChartServiceTests.cs" />
+    <Compile Include="Tests\ClipboardServiceTests.cs" />
+    <Compile Include="Tests\SmoothingServiceTests.cs" />
+    <Compile Include="Tests\MapViewerExIntegrationTests.cs" />
   </ItemGroup>
   <ItemGroup>
-    <BootstrapperPackage Include="Microsoft.Net.Client.3.5">
-      <Visible>False</Visible>
-      <ProductName>.NET Framework 3.5 SP1 Client Profile</ProductName>
-      <Install>false</Install>
-    </BootstrapperPackage>
-    <BootstrapperPackage Include="Microsoft.Net.Framework.3.5.SP1">
-      <Visible>False</Visible>
-      <ProductName>.NET Framework 3.5 SP1</ProductName>
-      <Install>true</Install>
-    </BootstrapperPackage>
+    <Content Include="vagedc.ico">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Theming\SourceSansPro\SourceSansPro-Black.ttf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Theming\SourceSansPro\SourceSansPro-BlackItalic.ttf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Theming\SourceSansPro\SourceSansPro-Bold.ttf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Theming\SourceSansPro\SourceSansPro-BoldItalic.ttf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Theming\SourceSansPro\SourceSansPro-ExtraLight.ttf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Theming\SourceSansPro\SourceSansPro-ExtraLightItalic.ttf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Theming\SourceSansPro\SourceSansPro-Italic.ttf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Theming\SourceSansPro\SourceSansPro-Light.ttf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Theming\SourceSansPro\SourceSansPro-LightItalic.ttf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Theming\SourceSansPro\SourceSansPro-Regular.ttf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Theming\SourceSansPro\SourceSansPro-Semibold.ttf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Theming\SourceSansPro\SourceSansPro-SemiboldItalic.ttf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <EmbeddedResource Include="splash_new.png" />
+    <EmbeddedResource Include="Resources\RibbonIcons\Open.png" />
+    <EmbeddedResource Include="Resources\RibbonIcons\Save.png" />
+    <EmbeddedResource Include="Resources\RibbonIcons\BinaryCompare.png" />
+    <EmbeddedResource Include="Resources\RibbonIcons\ProduceBinary.png" />
+    <EmbeddedResource Include="Resources\RibbonIcons\CompareFiles.png" />
+    <EmbeddedResource Include="Resources\RibbonIcons\OpenProject.png" />
+    <EmbeddedResource Include="Resources\RibbonIcons\CloseProject.png" />
+    <EmbeddedResource Include="Resources\RibbonIcons\CreateProject.png" />
+    <EmbeddedResource Include="Resources\RibbonIcons\CreateBackup.png" />
+    <EmbeddedResource Include="Resources\RibbonIcons\SearchMaps.png" />
+    <EmbeddedResource Include="Resources\RibbonIcons\ViewHex.png" />
+    <EmbeddedResource Include="Resources\RibbonIcons\VerifyChecksum.png" />
+    <EmbeddedResource Include="Resources\RibbonIcons\FirmwareInfo.png" />
+    <EmbeddedResource Include="Resources\RibbonIcons\VINDecoder.png" />
+    <EmbeddedResource Include="Resources\RibbonIcons\AirmassResult.png" />
+    <EmbeddedResource Include="Resources\RibbonIcons\TransactionLog.png" />
+    <EmbeddedResource Include="Resources\RibbonIcons\Rollback.png" />
+    <EmbeddedResource Include="Resources\RibbonIcons\RollForward.png" />
+    <EmbeddedResource Include="Resources\RibbonIcons\LookupPart.png" />
+    <EmbeddedResource Include="Resources\RibbonIcons\ExportXDF.png" />
+    <EmbeddedResource Include="Resources\RibbonIcons\MergeFiles.png" />
+    <EmbeddedResource Include="Resources\RibbonIcons\SplitFiles.png" />
+    <EmbeddedResource Include="Resources\RibbonIcons\ExcelExport.png" />
+    <EmbeddedResource Include="Resources\RibbonIcons\AppSettings.png" />
+    <EmbeddedResource Include="Resources\RibbonIcons\AboutVagSuite.png" />
+    <EmbeddedResource Include="Resources\RibbonIcons\CheckForUpdates.png" />
+    <EmbeddedResource Include="Resources\RibbonIcons\ReleaseNotes.png" />
+    <EmbeddedResource Include="Resources\RibbonIcons\UserManual.png" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
-  <!-- To modify your build process, add your task inside one of the targets below and uncomment it. 
+  <Import Project="packages\Microsoft.NETFramework.ReferenceAssemblies.net40.1.0.3\build\Microsoft.NETFramework.ReferenceAssemblies.net40.targets" Condition="Exists('packages\Microsoft.NETFramework.ReferenceAssemblies.net40.1.0.3\build\Microsoft.NETFramework.ReferenceAssemblies.net40.targets')" />
+  <Target Name="EnsureNuGetPackageBuildImports" BeforeTargets="PrepareForBuild">
+    <PropertyGroup>
+      <ErrorText>This project references NuGet package(s) that are missing on this computer. Use NuGet Package Restore to download them.  For more information, see http://go.microsoft.com/fwlink/?LinkID=322105. The missing file is {0}.</ErrorText>
+    </PropertyGroup>
+    <Error Condition="!Exists('packages\Microsoft.NETFramework.ReferenceAssemblies.net40.1.0.3\build\Microsoft.NETFramework.ReferenceAssemblies.net40.targets')" Text="$([System.String]::Format('$(ErrorText)', 'packages\Microsoft.NETFramework.ReferenceAssemblies.net40.1.0.3\build\Microsoft.NETFramework.ReferenceAssemblies.net40.targets'))" />
+  </Target>
+  <!-- To modify your build process, add your task inside one of the targets below and uncomment it.
        Other similar extension points exist, see Microsoft.Common.targets.
   <Target Name="BeforeBuild">
   </Target>

@@ -5,15 +5,16 @@ using System.Data;
 using System.Drawing;
 using System.Text;
 using System.Windows.Forms;
-using DevExpress.XtraEditors;
+using ComponentFactory.Krypton.Toolkit;
 
 namespace VAGSuite
 {
-    public partial class frmChecksumIncorrect : DevExpress.XtraEditors.XtraForm
+    public partial class frmChecksumIncorrect : KryptonForm
     {
         public frmChecksumIncorrect()
         {
             InitializeComponent();
+            VAGSuite.Theming.VAGEDCThemeManager.Instance.ApplyThemeToForm(this);
         }
 
         public string ChecksumType

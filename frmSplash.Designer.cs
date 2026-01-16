@@ -29,26 +29,34 @@
         private void InitializeComponent()
         {
             System.ComponentModel.ComponentResourceManager resources = new System.ComponentModel.ComponentResourceManager(typeof(frmSplash));
-            this.labelControl1 = new DevExpress.XtraEditors.LabelControl();
+            this.labelControl1 = new ComponentFactory.Krypton.Toolkit.KryptonLabel();
             this.SuspendLayout();
-            // 
+            //
             // labelControl1
-            // 
-            this.labelControl1.Appearance.ForeColor = System.Drawing.Color.WhiteSmoke;
-            this.labelControl1.Appearance.TextOptions.HAlignment = DevExpress.Utils.HorzAlignment.Center;
-            this.labelControl1.AutoSizeMode = DevExpress.XtraEditors.LabelAutoSizeMode.None;
+            //
             this.labelControl1.Location = new System.Drawing.Point(12, 12);
             this.labelControl1.Name = "labelControl1";
-            this.labelControl1.Size = new System.Drawing.Size(568, 13);
+            this.labelControl1.Size = new System.Drawing.Size(1000, 13);
             this.labelControl1.TabIndex = 0;
-            // 
+            this.labelControl1.Values.Text = "";
+            //
             // frmSplash
-            // 
+            //
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-            this.BackgroundImageLayoutStore = System.Windows.Forms.ImageLayout.Tile;
-            this.BackgroundImageStore = ((System.Drawing.Image)(resources.GetObject("$this.BackgroundImageStore")));
-            this.ClientSize = new System.Drawing.Size(592, 366);
+            this.BackgroundImageLayout = System.Windows.Forms.ImageLayout.Zoom;
+            try
+            {
+                using (System.IO.Stream stream = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("VAGSuite.splash_new.png"))
+                {
+                    if (stream != null)
+                    {
+                        this.BackgroundImage = System.Drawing.Image.FromStream(stream);
+                    }
+                }
+            }
+            catch { }
+            this.ClientSize = new System.Drawing.Size(1024, 925);
             this.ControlBox = false;
             this.Controls.Add(this.labelControl1);
             this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.None;
@@ -62,6 +70,6 @@
 
         #endregion
 
-        private DevExpress.XtraEditors.LabelControl labelControl1;
+        private ComponentFactory.Krypton.Toolkit.KryptonLabel labelControl1;
     }
 }
