@@ -57,6 +57,7 @@ namespace VAGSuite
         private ComponentFactory.Krypton.Ribbon.KryptonRibbonGroup rbpgKryptonExport;
         private ComponentFactory.Krypton.Ribbon.KryptonRibbonGroupTriple rbpgKryptonExportTriple;
         private ComponentFactory.Krypton.Ribbon.KryptonRibbonGroupButton btnKryptonExcelExport;
+        private ComponentFactory.Krypton.Ribbon.KryptonRibbonGroupButton btnKryptonExcelImport;
         private ComponentFactory.Krypton.Ribbon.KryptonRibbonGroupButton btnKryptonXDFExport;
 
         // Transactions Group
@@ -273,11 +274,14 @@ namespace VAGSuite
             this.btnKryptonExcelExport = new KryptonRibbonGroupButton { TextLine1 = "Export", TextLine2 = "Excel", ImageLarge = GetResourceImage("ExcelExport.png") };
             this.btnKryptonExcelExport.Click += (s, e) => btnExportToExcel_ItemClick(s, null);
 
+            this.btnKryptonExcelImport = new KryptonRibbonGroupButton { TextLine1 = "Import", TextLine2 = "Excel", ImageLarge = GetResourceImage("ExcelExport.png") };
+            this.btnKryptonExcelImport.Click += (s, e) => btnExcelImport_ItemClick(s, null);
+
             this.btnKryptonXDFExport = new KryptonRibbonGroupButton { TextLine1 = "Export", TextLine2 = "XDF", ImageLarge = GetResourceImage("ExportXDF.png") };
             this.btnKryptonXDFExport.Click += (s, e) => btnExportXDF_ItemClick(s, null);
 
             this.rbpgKryptonExport.TextLine1 = "Export";
-            this.rbpgKryptonExportTriple.Items.AddRange(new KryptonRibbonGroupItem[] { btnKryptonExcelExport, btnKryptonXDFExport });
+            this.rbpgKryptonExportTriple.Items.AddRange(new KryptonRibbonGroupItem[] { btnKryptonExcelExport, btnKryptonExcelImport, btnKryptonXDFExport });
             this.rbpgKryptonExport.Items.Add(this.rbpgKryptonExportTriple);
 
             // Transactions Group Initialization

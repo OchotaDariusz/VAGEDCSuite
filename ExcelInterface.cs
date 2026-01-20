@@ -1,592 +1,387 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
 using System.Data.OleDb;
 using System.Globalization;
-using System.Threading;
-using Microsoft.Office.Tools.Excel;
-using Microsoft.Office.Interop.Excel;
-using CsvHelper;
 using System.IO;
+using System.Linq;
+using System.Threading;
+using OfficeOpenXml;
+using OfficeOpenXml.Drawing.Chart;
+using OfficeOpenXml.Style;
+using CsvHelper;
 using System.Net.NetworkInformation;
 
 namespace VAGSuite
 {
-    class ExcelInterface
+    public class ExcelInterface
     {
-        private Microsoft.Office.Interop.Excel.Application xla;
-
-        private byte[] TurnMapUpsideDown(byte[] mapdata, int numcolumns, int numrows, bool issixteenbit)
+        public ExcelInterface()
         {
-            byte[] mapdatanew = new byte[mapdata.Length];
-            if (issixteenbit) numcolumns *= 2;
-            int internal_rows = mapdata.Length / numcolumns;
-            for (int tel = 0; tel < internal_rows; tel++)
-            {
-                for (int ctel = 0; ctel < numcolumns; ctel++)
-                {
-                    int orgoffset = (((internal_rows - 1) - tel) * numcolumns) + ctel;
-                    mapdatanew.SetValue(mapdata.GetValue(orgoffset), (tel * numcolumns) + ctel);
-                }
-            }
-            return mapdatanew;
+            // EPPlus (5+)
+            // ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
         }
 
-        public void ExportToExcel(string mapname, int address, int length, byte[] mapdata, int cols, int rows, bool isSixteenbit, int[] xaxisvalues, int[] yaxisvalues, bool isupsidedown, string xaxisdescr, string yaxisdescr, string zaxisdescr)
+        /// <summary>
+        /// Exports data to Excel (.xlsx) format
+        /// </summary>
+        public void ExportToExcel(string mapname, int address, int length, byte[] mapdata, int cols, int rows,
+            bool isSixteenbit, int[] xaxisvalues, int[] yaxisvalues, bool isupsidedown,
+            string xaxisdescr, string yaxisdescr, string zaxisdescr)
         {
-            //en-US
-            CultureInfo tci = new CultureInfo("en-US");
-            Thread.CurrentThread.CurrentCulture = tci;
-
             try
             {
-                try
-                {
-                    if (xla == null)
-                    {
-                        xla = new Microsoft.Office.Interop.Excel.Application();
-                    }
-                }
-                catch (Exception xlaE)
-                {
-                    Console.WriteLine("Failed to create office application interface: " + xlaE.Message);
-                }
-
-                // turn mapdata upside down
                 if (isupsidedown)
                 {
                     mapdata = TurnMapUpsideDown(mapdata, cols, rows, isSixteenbit);
                 }
 
-                xla.Visible = true;
-                Microsoft.Office.Interop.Excel.Workbook wb = xla.Workbooks.Add(XlSheetType.xlWorksheet);
-                Microsoft.Office.Interop.Excel.Worksheet ws = (Microsoft.Office.Interop.Excel.Worksheet)xla.ActiveSheet;
-                ws.Name = "symboldata";
+                string filePath = Tools.Instance.m_currentfile + "~" + mapname + ".xlsx";
 
-                // Now create the chart.
-                ChartObjects chartObjs = (ChartObjects)ws.ChartObjects(Type.Missing);
-                ChartObject chartObj = chartObjs.Add(100, 400, 400, 300);
-                Microsoft.Office.Interop.Excel.Chart xlChart = chartObj.Chart;
-
-                int nRows = rows;
-                //if (isSixteenbit) nRows /= 2;
-                int nColumns = cols;
-                string upperLeftCell = "B3";
-                int endRowNumber = System.Int32.Parse(upperLeftCell.Substring(1)) + nRows - 1;
-                char endColumnLetter = System.Convert.ToChar(Convert.ToInt32(upperLeftCell[0]) + nColumns - 1);
-                string upperRightCell = System.String.Format("{0}{1}", endColumnLetter, System.Int32.Parse(upperLeftCell.Substring(1)));
-                string lowerRightCell = System.String.Format("{0}{1}", endColumnLetter, endRowNumber);
-                // Send single dimensional array to Excel:
-
-                Range rg1 = ws.get_Range("B2", "Z2");
-                double[] xarray = new double[nColumns];
-                double[] yarray = new double[nRows];
-                ws.Cells[1, 1] = "Data for " + mapname;
-                for (int i = 0; i < xarray.Length; i++)
+                using (var package = new ExcelPackage())
                 {
-                    if (xaxisvalues.Length > i)
+                    var worksheet = package.Workbook.Worksheets.Add("symboldata");
+
+                    // Header
+                    worksheet.Cells[1, 1].Value = "Data for " + mapname;
+                    worksheet.Cells[1, 1].Style.Font.Bold = true;
+                    worksheet.Cells[1, 1].Style.Font.Size = 14;
+
+                    // X-axis values (columns)
+                    for (int i = 0; i < cols; i++)
                     {
-                        xarray[i] = (int)xaxisvalues.GetValue(i);
+                        double xValue = xaxisvalues.Length > i ? xaxisvalues[i] : i;
+                        worksheet.Cells[2, 2 + i].Value = xValue;
+                        worksheet.Cells[2, 2 + i].Style.Font.Bold = true;
                     }
-                    else
+
+                    // Y-axis values (rows)
+                    for (int i = 0; i < rows; i++)
                     {
-                        xarray[i] = i;
-                    }
-                    //ws.Cells[i + 3, 1] = xarray[i];
-                    ws.Cells[2, 2 + i] = xarray[i];
-                }
-                for (int i = 0; i < yarray.Length; i++)
-                {
-                    if (yaxisvalues.Length > i)
-                    {
-                        if (isupsidedown)
+                        double yValue = i;
+                        if (yaxisvalues.Length > i)
                         {
-                            yarray[i] = (int)yaxisvalues.GetValue((yarray.Length - 1) - i);
+                            yValue = isupsidedown
+                                ? yaxisvalues[rows - 1 - i]
+                                : yaxisvalues[i];
                         }
-                        else
+                        worksheet.Cells[3 + i, 1].Value = yValue;
+                        worksheet.Cells[3 + i, 1].Style.Font.Bold = true;
+                    }
+
+                    // Map data
+                    var dataArray = ConvertMapDataToArray(rows, cols, mapdata, isSixteenbit);
+                    for (int i = 0; i < rows; i++)
+                    {
+                        for (int j = 0; j < cols; j++)
                         {
-                            yarray[i] = (int)yaxisvalues.GetValue(i);
+                            worksheet.Cells[3 + i, 2 + j].Value = dataArray[i, j];
                         }
                     }
-                    else
+
+                    // Auto-fit columns
+                    worksheet.Cells[worksheet.Dimension.Address].AutoFitColumns();
+
+                    // Add chart if we have 2D data
+                    if (rows > 1 && cols > 1)
                     {
-                        yarray[i] = i;
+                        AddSurfaceChart(worksheet, mapname, rows, cols, xaxisdescr, yaxisdescr, zaxisdescr);
                     }
-                    ws.Cells[i + 3, 1] = yarray[i];
-                    //ws.Cells[2, 2 + i] = yarray[i];
+
+                    // Save file
+                    FileInfo file = new FileInfo(filePath);
+                    package.SaveAs(file);
                 }
 
-
-                Range rg = ws.get_Range(upperLeftCell, lowerRightCell);
-                rg.Value2 = AddData(nRows, nColumns, mapdata, isSixteenbit);
-
-                Range chartRange = ws.get_Range("A2", lowerRightCell);
-
-                xlChart.SetSourceData(chartRange, Type.Missing);
-                if (yarray.Length > 1)
-                {
-                    xlChart.ChartType = XlChartType.xlSurface;
-                }
-
-                // Customize axes:
-                Axis xAxis = (Axis)xlChart.Axes(XlAxisType.xlCategory,
-                    XlAxisGroup.xlPrimary);
-                xAxis.HasTitle = true;
-                xAxis.AxisTitle.Text = yaxisdescr;
-                try
-                {
-                    Axis yAxis = (Axis)xlChart.Axes(XlAxisType.xlSeriesAxis,
-                        XlAxisGroup.xlPrimary);
-                    yAxis.HasTitle = true;
-                    yAxis.AxisTitle.Text = xaxisdescr;
-                }
-                catch (Exception E)
-                {
-                    Console.WriteLine("Failed to set y axis: " + E.Message);
-                }
-
-
-                Axis zAxis = (Axis)xlChart.Axes(XlAxisType.xlValue,
-                    XlAxisGroup.xlPrimary);
-                zAxis.HasTitle = true;
-                zAxis.AxisTitle.Text = zaxisdescr;
-
-                // Add title:
-                xlChart.HasTitle = true;
-
-                xlChart.ChartTitle.Text = mapname;
-
-                // Remove legend:
-                xlChart.HasLegend = false;
-                // add 3d shade
-                xlChart.SurfaceGroup.Has3DShading = true;
-                /*if (File.Exists(m_currentfile + "~" + mapname + ".xls"))
-                {
-
-                }*/
-                try
-                {
-                    wb.SaveAs(Tools.Instance.m_currentfile + "~" + mapname + ".xls", Microsoft.Office.Interop.Excel.XlFileFormat.xlWorkbookNormal, null, null, false, false, Microsoft.Office.Interop.Excel.XlSaveAsAccessMode.xlNoChange, false, null, null, null, null);
-                    
-                }
-                catch (Exception sE)
-                {
-                    Console.WriteLine("Failed to save workbook: " + sE.Message);
-                }
+                Console.WriteLine($"Excel exported successfully to: {filePath}");
             }
-            catch (Exception E)
+            catch (Exception ex)
             {
-                Console.WriteLine("Failed to export to excel: " + E.Message);
-                Console.WriteLine("Failed to export to excel: " + E.Message);
+                Console.WriteLine("Failed to export to Excel: " + ex.Message);
+                throw new Exception($"Failed to export to Excel: {ex.Message}", ex);
             }
-            tci = new CultureInfo("nl-NL");
-            Thread.CurrentThread.CurrentCulture = tci;
-
         }
 
-        public void ExportToCSV(string mapname, int address, int length, byte[] mapdata, int cols, int rows, bool isSixteenbit, int[] xaxisvalues, int[] yaxisvalues, bool isupsidedown, string xaxisdescr, string yaxisdescr, string zaxisdescr)
+        /// <summary>
+        /// Exports data to CSV format
+        /// </summary>
+        public void ExportToCSV(string mapname, int address, int length, byte[] mapdata, int cols, int rows,
+            bool isSixteenbit, int[] xaxisvalues, int[] yaxisvalues, bool isupsidedown,
+            string xaxisdescr, string yaxisdescr, string zaxisdescr)
         {
-            //en-US
-            CultureInfo tci = new CultureInfo("en-US");
-            Thread.CurrentThread.CurrentCulture = tci;
-
             try
             {
-                try
-                {
-                    if (xla == null)
-                    {
-                        xla = new Microsoft.Office.Interop.Excel.Application();
-                    }
-                }
-                catch (Exception xlaE)
-                {
-                    Console.WriteLine("Failed to create office application interface: " + xlaE.Message);
-                }
-
-                // turn mapdata upside down
                 if (isupsidedown)
                 {
                     mapdata = TurnMapUpsideDown(mapdata, cols, rows, isSixteenbit);
                 }
 
-                xla.Visible = true;
-                Microsoft.Office.Interop.Excel.Workbook wb = xla.Workbooks.Add(XlSheetType.xlWorksheet);
-                Microsoft.Office.Interop.Excel.Worksheet ws = (Microsoft.Office.Interop.Excel.Worksheet)xla.ActiveSheet;
-                ws.Name = "symboldata";
+                string filePath = Tools.Instance.m_currentfile + "~" + mapname + ".csv";
+                var dataArray = ConvertMapDataToArray(rows, cols, mapdata, isSixteenbit);
 
-                // Now create the chart.
-                ChartObjects chartObjs = (ChartObjects)ws.ChartObjects(Type.Missing);
-                ChartObject chartObj = chartObjs.Add(100, 400, 400, 300);
-                Microsoft.Office.Interop.Excel.Chart xlChart = chartObj.Chart;
-
-                int nRows = rows;
-                //if (isSixteenbit) nRows /= 2;
-                int nColumns = cols;
-                string upperLeftCell = "B3";
-                int endRowNumber = System.Int32.Parse(upperLeftCell.Substring(1)) + nRows - 1;
-                char endColumnLetter = System.Convert.ToChar(Convert.ToInt32(upperLeftCell[0]) + nColumns - 1);
-                string upperRightCell = System.String.Format("{0}{1}", endColumnLetter, System.Int32.Parse(upperLeftCell.Substring(1)));
-                string lowerRightCell = System.String.Format("{0}{1}", endColumnLetter, endRowNumber);
-                // Send single dimensional array to Excel:
-
-                Range rg1 = ws.get_Range("B2", "Z2");
-                double[] xarray = new double[nColumns];
-                double[] yarray = new double[nRows];
-                ws.Cells[1, 1] = "Data for " + mapname;
-                for (int i = 0; i < xarray.Length; i++)
+                using (var writer = new StreamWriter(filePath))
                 {
-                    if (xaxisvalues.Length > i)
+                    // Header row with X-axis values
+                    writer.Write(",");
+                    var xValues = Enumerable.Range(0, cols)
+                        .Select(i => xaxisvalues.Length > i ? xaxisvalues[i].ToString() : i.ToString());
+                    writer.WriteLine(string.Join(",", xValues));
+
+                    // Data rows with Y-axis values
+                    for (int i = 0; i < rows; i++)
                     {
-                        xarray[i] = (int)xaxisvalues.GetValue(i);
-                    }
-                    else
-                    {
-                        xarray[i] = i;
-                    }
-                    //ws.Cells[i + 3, 1] = xarray[i];
-                    ws.Cells[2, 2 + i] = xarray[i];
-                }
-                for (int i = 0; i < yarray.Length; i++)
-                {
-                    if (yaxisvalues.Length > i)
-                    {
-                        if (isupsidedown)
+                        double yValue = i;
+                        if (yaxisvalues.Length > i)
                         {
-                            yarray[i] = (int)yaxisvalues.GetValue((yarray.Length - 1) - i);
+                            yValue = isupsidedown
+                                ? yaxisvalues[rows - 1 - i]
+                                : yaxisvalues[i];
                         }
-                        else
+
+                        writer.Write($"{yValue},");
+
+                        var rowValues = new double[cols];
+                        for (int j = 0; j < cols; j++)
                         {
-                            yarray[i] = (int)yaxisvalues.GetValue(i);
+                            rowValues[j] = dataArray[i, j];
                         }
+                        writer.WriteLine(string.Join(",", rowValues));
                     }
-                    else
-                    {
-                        yarray[i] = i;
-                    }
-                    ws.Cells[i + 3, 1] = yarray[i];
-                    //ws.Cells[2, 2 + i] = yarray[i];
                 }
 
-
-                Range rg = ws.get_Range(upperLeftCell, lowerRightCell);
-                rg.Value2 = AddData(nRows, nColumns, mapdata, isSixteenbit);
-
-                Range chartRange = ws.get_Range("A2", lowerRightCell);
-
-                xlChart.SetSourceData(chartRange, Type.Missing);
-                if (yarray.Length > 1)
-                {
-                    xlChart.ChartType = XlChartType.xlSurface;
-                }
-
-                // Customize axes:
-                Axis xAxis = (Axis)xlChart.Axes(XlAxisType.xlCategory,
-                    XlAxisGroup.xlPrimary);
-                xAxis.HasTitle = true;
-                xAxis.AxisTitle.Text = yaxisdescr;
-                try
-                {
-                    Axis yAxis = (Axis)xlChart.Axes(XlAxisType.xlSeriesAxis,
-                        XlAxisGroup.xlPrimary);
-                    yAxis.HasTitle = true;
-                    yAxis.AxisTitle.Text = xaxisdescr;
-                }
-                catch (Exception E)
-                {
-                    Console.WriteLine("Failed to set y axis: " + E.Message);
-                }
-
-
-                Axis zAxis = (Axis)xlChart.Axes(XlAxisType.xlValue,
-                    XlAxisGroup.xlPrimary);
-                zAxis.HasTitle = true;
-                zAxis.AxisTitle.Text = zaxisdescr;
-
-                // Add title:
-                xlChart.HasTitle = true;
-
-                xlChart.ChartTitle.Text = mapname;
-
-                // Remove legend:
-                xlChart.HasLegend = false;
-                // add 3d shade
-                xlChart.SurfaceGroup.Has3DShading = true;
-                /*if (File.Exists(m_currentfile + "~" + mapname + ".xls"))
-                {
-
-                }*/
-                try
-                {
-                    wb.SaveAs(Tools.Instance.m_currentfile + "~" + mapname + ".csv", Microsoft.Office.Interop.Excel.XlFileFormat.xlCSV, null, null, false, false, Microsoft.Office.Interop.Excel.XlSaveAsAccessMode.xlNoChange, false, null, null, null, null);
-
-                }
-                catch (Exception sE)
-                {
-                    Console.WriteLine("Failed to save workbook: " + sE.Message);
-                }
+                Console.WriteLine($"CSV exported successfully to: {filePath}");
             }
-            catch (Exception E)
+            catch (Exception ex)
             {
-                Console.WriteLine("Failed to export to excel: " + E.Message);
-                Console.WriteLine("Failed to export to excel: " + E.Message);
+                Console.WriteLine("Failed to export to CSV: " + ex.Message);
+                throw new Exception($"Failed to export to CSV: {ex.Message}", ex);
             }
-            tci = new CultureInfo("nl-NL");
-            Thread.CurrentThread.CurrentCulture = tci;
-
         }
 
-        public void ExportToXML(string mapname, int address, int length, byte[] mapdata, int cols, int rows, bool isSixteenbit, int[] xaxisvalues, int[] yaxisvalues, bool isupsidedown, string xaxisdescr, string yaxisdescr, string zaxisdescr)
+        /// <summary>
+        /// Exports data to XML format (Excel OpenXML)
+        /// </summary>
+        public void ExportToXML(string mapname, int address, int length, byte[] mapdata, int cols, int rows,
+            bool isSixteenbit, int[] xaxisvalues, int[] yaxisvalues, bool isupsidedown,
+            string xaxisdescr, string yaxisdescr, string zaxisdescr)
         {
-            //en-US
-            CultureInfo tci = new CultureInfo("en-US");
-            Thread.CurrentThread.CurrentCulture = tci;
-
             try
             {
-                try
-                {
-                    if (xla == null)
-                    {
-                        xla = new Microsoft.Office.Interop.Excel.Application();
-                    }
-                }
-                catch (Exception xlaE)
-                {
-                    Console.WriteLine("Failed to create office application interface: " + xlaE.Message);
-                }
-
-                // turn mapdata upside down
                 if (isupsidedown)
                 {
                     mapdata = TurnMapUpsideDown(mapdata, cols, rows, isSixteenbit);
                 }
 
-                xla.Visible = true;
-                Microsoft.Office.Interop.Excel.Workbook wb = xla.Workbooks.Add(XlSheetType.xlWorksheet);
-                Microsoft.Office.Interop.Excel.Worksheet ws = (Microsoft.Office.Interop.Excel.Worksheet)xla.ActiveSheet;
-                ws.Name = "symboldata";
+                string filePath = Tools.Instance.m_currentfile + "~" + mapname + ".xml";
 
-                // Now create the chart.
-                ChartObjects chartObjs = (ChartObjects)ws.ChartObjects(Type.Missing);
-                ChartObject chartObj = chartObjs.Add(100, 400, 400, 300);
-                Microsoft.Office.Interop.Excel.Chart xlChart = chartObj.Chart;
-
-                int nRows = rows;
-                //if (isSixteenbit) nRows /= 2;
-                int nColumns = cols;
-                string upperLeftCell = "B3";
-                int endRowNumber = System.Int32.Parse(upperLeftCell.Substring(1)) + nRows - 1;
-                char endColumnLetter = System.Convert.ToChar(Convert.ToInt32(upperLeftCell[0]) + nColumns - 1);
-                string upperRightCell = System.String.Format("{0}{1}", endColumnLetter, System.Int32.Parse(upperLeftCell.Substring(1)));
-                string lowerRightCell = System.String.Format("{0}{1}", endColumnLetter, endRowNumber);
-                // Send single dimensional array to Excel:
-
-                Range rg1 = ws.get_Range("B2", "Z2");
-                double[] xarray = new double[nColumns];
-                double[] yarray = new double[nRows];
-                ws.Cells[1, 1] = "Data for " + mapname;
-                for (int i = 0; i < xarray.Length; i++)
+                using (var package = new ExcelPackage())
                 {
-                    if (xaxisvalues.Length > i)
+                    var worksheet = package.Workbook.Worksheets.Add("symboldata");
+
+                    // Header
+                    worksheet.Cells[1, 1].Value = "Data for " + mapname;
+                    worksheet.Cells[1, 1].Style.Font.Bold = true;
+
+                    // X-axis values
+                    for (int i = 0; i < cols; i++)
                     {
-                        xarray[i] = (int)xaxisvalues.GetValue(i);
+                        double xValue = xaxisvalues.Length > i ? xaxisvalues[i] : i;
+                        worksheet.Cells[2, 2 + i].Value = xValue;
                     }
-                    else
+
+                    // Y-axis values and data
+                    var dataArray = ConvertMapDataToArray(rows, cols, mapdata, isSixteenbit);
+                    for (int i = 0; i < rows; i++)
                     {
-                        xarray[i] = i;
-                    }
-                    //ws.Cells[i + 3, 1] = xarray[i];
-                    ws.Cells[2, 2 + i] = xarray[i];
-                }
-                for (int i = 0; i < yarray.Length; i++)
-                {
-                    if (yaxisvalues.Length > i)
-                    {
-                        if (isupsidedown)
+                        double yValue = i;
+                        if (yaxisvalues.Length > i)
                         {
-                            yarray[i] = (int)yaxisvalues.GetValue((yarray.Length - 1) - i);
+                            yValue = isupsidedown
+                                ? yaxisvalues[rows - 1 - i]
+                                : yaxisvalues[i];
                         }
-                        else
+                        worksheet.Cells[3 + i, 1].Value = yValue;
+
+                        for (int j = 0; j < cols; j++)
                         {
-                            yarray[i] = (int)yaxisvalues.GetValue(i);
+                            worksheet.Cells[3 + i, 2 + j].Value = dataArray[i, j];
                         }
                     }
-                    else
-                    {
-                        yarray[i] = i;
-                    }
-                    ws.Cells[i + 3, 1] = yarray[i];
-                    //ws.Cells[2, 2 + i] = yarray[i];
+
+                    worksheet.Cells[worksheet.Dimension.Address].AutoFitColumns();
+
+                    // Save as .xlsx (Excel already uses XML format internally)
+                    FileInfo file = new FileInfo(filePath);
+                    package.SaveAs(file);
                 }
 
-
-                Range rg = ws.get_Range(upperLeftCell, lowerRightCell);
-                rg.Value2 = AddData(nRows, nColumns, mapdata, isSixteenbit);
-
-                Range chartRange = ws.get_Range("A2", lowerRightCell);
-
-                xlChart.SetSourceData(chartRange, Type.Missing);
-                if (yarray.Length > 1)
-                {
-                    xlChart.ChartType = XlChartType.xlSurface;
-                }
-
-                // Customize axes:
-                Axis xAxis = (Axis)xlChart.Axes(XlAxisType.xlCategory,
-                    XlAxisGroup.xlPrimary);
-                xAxis.HasTitle = true;
-                xAxis.AxisTitle.Text = yaxisdescr;
-                try
-                {
-                    Axis yAxis = (Axis)xlChart.Axes(XlAxisType.xlSeriesAxis,
-                        XlAxisGroup.xlPrimary);
-                    yAxis.HasTitle = true;
-                    yAxis.AxisTitle.Text = xaxisdescr;
-                }
-                catch (Exception E)
-                {
-                    Console.WriteLine("Failed to set y axis: " + E.Message);
-                }
-
-
-                Axis zAxis = (Axis)xlChart.Axes(XlAxisType.xlValue,
-                    XlAxisGroup.xlPrimary);
-                zAxis.HasTitle = true;
-                zAxis.AxisTitle.Text = zaxisdescr;
-
-                // Add title:
-                xlChart.HasTitle = true;
-
-                xlChart.ChartTitle.Text = mapname;
-
-                // Remove legend:
-                xlChart.HasLegend = false;
-                // add 3d shade
-                xlChart.SurfaceGroup.Has3DShading = true;
-                /*if (File.Exists(m_currentfile + "~" + mapname + ".xls"))
-                {
-
-                }*/
-                try
-                {
-                    wb.SaveAs(Tools.Instance.m_currentfile + "~" + mapname + ".xml", Microsoft.Office.Interop.Excel.XlFileFormat.xlOpenXMLWorkbook, null, null, false, false, Microsoft.Office.Interop.Excel.XlSaveAsAccessMode.xlNoChange, false, null, null, null, null);
-                    
-                }
-                catch (Exception sE)
-                {
-                    Console.WriteLine("Failed to save workbook: " + sE.Message);
-                }
+                Console.WriteLine($"XML exported successfully to: {filePath}");
             }
-            catch (Exception E)
+            catch (Exception ex)
             {
-                Console.WriteLine("Failed to export to excel: " + E.Message);
-                Console.WriteLine("Failed to export to excel: " + E.Message);
+                Console.WriteLine("Failed to export to XML: " + ex.Message);
+                throw new Exception($"Failed to export to XML: {ex.Message}", ex);
             }
-            tci = new CultureInfo("nl-NL");
-            Thread.CurrentThread.CurrentCulture = tci;
-
         }
 
-        private double[,] AddData(int nRows, int nColumns, byte[] mapdata, bool isSixteenbit)
+        /// <summary>
+        /// Imports data from Excel file
+        /// </summary>
+        public System.Data.DataTable GetDataFromExcel(string filePath)
         {
-            double[,] dataArray = new double[nRows, nColumns];
-            double[] xarray = new double[nColumns];
-            for (int i = 0; i < xarray.Length; i++)
+            try
             {
-                xarray[i] = -3.0f + i * 0.25f;
-            }
-            double[] yarray = xarray;
+                var dataTable = new System.Data.DataTable();
 
+                FileInfo fileInfo = new FileInfo(filePath);
+
+                using (var package = new ExcelPackage(fileInfo))
+                {
+                    if (package.Workbook.Worksheets.Count == 0)
+                    {
+                        throw new Exception("No worksheets found in Excel file");
+                    }
+
+                    // Try to find "symboldata" worksheet, otherwise use first worksheet
+                    var worksheet = package.Workbook.Worksheets["symboldata"]
+                        ?? package.Workbook.Worksheets[0];
+
+                    if (worksheet.Dimension == null)
+                    {
+                        throw new Exception("Worksheet is empty");
+                    }
+
+                    // Create columns based on first row
+                    int colCount = worksheet.Dimension.End.Column;
+                    for (int col = 1; col <= colCount; col++)
+                    {
+                        dataTable.Columns.Add($"Column{col}");
+                    }
+
+                    // Read data rows (skip first 2 rows - header and axis labels)
+                    int startRow = 3;
+                    for (int row = startRow; row <= worksheet.Dimension.End.Row; row++)
+                    {
+                        var dataRow = dataTable.NewRow();
+                        bool hasData = false;
+
+                        for (int col = 1; col <= colCount; col++)
+                        {
+                            var cellValue = worksheet.Cells[row, col].Value;
+                            if (cellValue != null)
+                            {
+                                dataRow[col - 1] = cellValue;
+                                hasData = true;
+                            }
+                        }
+
+                        if (hasData)
+                        {
+                            dataTable.Rows.Add(dataRow);
+                        }
+                    }
+                }
+
+                return dataTable;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("Failed to read Excel file: " + ex.Message);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Converts byte array map data to 2D double array
+        /// </summary>
+        private double[,] ConvertMapDataToArray(int rows, int cols, byte[] mapdata, bool isSixteenbit)
+        {
+            double[,] dataArray = new double[rows, cols];
             int mapindex = 0;
-            for (int i = 0; i < dataArray.GetLength(0); i++)
+
+            for (int i = 0; i < rows; i++)
             {
-                for (int j = 0; j < dataArray.GetLength(1); j++)
+                for (int j = 0; j < cols; j++)
                 {
                     if (isSixteenbit)
                     {
-                        byte val1 = (byte)mapdata.GetValue(mapindex++);
-                        byte val2 = (byte)mapdata.GetValue(mapindex++);
-                        bool convertSign = false;
-                        if (val1 == 0xff)
+                        byte val1 = mapdata[mapindex++];
+                        byte val2 = mapdata[mapindex++];
+
+                        bool isNegative = (val1 == 0xff);
+                        if (isNegative)
                         {
                             val1 = 0;
                             val2 = (byte)(0x100 - val2);
-                            convertSign = true;
                         }
-                        int ival1 = Convert.ToInt32(val1);
-                        int ival2 = Convert.ToInt32(val2);
-                        double value = (ival1 * 256) + ival2;
-                        if (convertSign) value = -value;
-                        dataArray[i, j] = value;
+
+                        double value = (val1 * 256) + val2;
+                        dataArray[i, j] = isNegative ? -value : value;
                     }
                     else
                     {
-                        byte val1 = (byte)mapdata.GetValue(mapindex++);
-                        int ival1 = Convert.ToInt32(val1);
-
-                        double value = ival1;
-                        dataArray[i, j] = value;
+                        dataArray[i, j] = mapdata[mapindex++];
                     }
                 }
             }
             return dataArray;
         }
 
-        public System.Data.DataTable getDataFromXLS(string strFilePath)
+        /// <summary>
+        /// Turns map data upside down
+        /// </summary>
+        private byte[] TurnMapUpsideDown(byte[] mapdata, int numcolumns, int numrows, bool issixteenbit)
         {
-            try
+            byte[] mapdatanew = new byte[mapdata.Length];
+            if (issixteenbit) numcolumns *= 2;
+            int internal_rows = mapdata.Length / numcolumns;
+
+            for (int tel = 0; tel < internal_rows; tel++)
             {
-                string strConnectionString = string.Empty;
-                strConnectionString = @"Provider=Microsoft.Jet.OLEDB.4.0;Data Source=" + strFilePath + @";Extended Properties=""Excel 8.0;HDR=Yes;IMEX=1""";
-                //MessageBox.Show(strConnectionString);
-                OleDbConnection cnCSV = new OleDbConnection(strConnectionString);
-                cnCSV.Open();
-                OleDbCommand cmdSelect = new OleDbCommand(@"SELECT * FROM [symboldata$]", cnCSV);
-                OleDbDataAdapter daCSV = new OleDbDataAdapter();
-                daCSV.SelectCommand = cmdSelect;
-                System.Data.DataTable dtCSV = new System.Data.DataTable();
-                daCSV.Fill(dtCSV);
-                cnCSV.Close();
-                daCSV = null;
-                return dtCSV;
+                for (int ctel = 0; ctel < numcolumns; ctel++)
+                {
+                    int orgoffset = ((internal_rows - 1 - tel) * numcolumns) + ctel;
+                    mapdatanew[tel * numcolumns + ctel] = mapdata[orgoffset];
+                }
             }
-            catch (Exception ex)
-            {
-                Console.WriteLine(ex.Message);
-                return null;
-            }
-            finally { }
+            return mapdatanew;
         }
 
-        
-
-        
-
-        public System.Data.DataTable getDataFromXLSSymbolHelper(string strFilePath)
+        /// <summary>
+        /// Adds 3D surface chart to worksheet
+        /// </summary>
+        private void AddSurfaceChart(ExcelWorksheet worksheet, string mapname, int rows, int cols,
+            string xaxisdescr, string yaxisdescr, string zaxisdescr)
         {
             try
             {
-                string strConnectionString = string.Empty;
-                strConnectionString = @"Provider=Microsoft.Jet.OLEDB.4.0;Data Source=" + strFilePath + @";Extended Properties=""Excel 8.0;HDR=Yes;IMEX=1""";
-                OleDbConnection cnCSV = new OleDbConnection(strConnectionString);
-                cnCSV.Open();
-                OleDbCommand cmdSelect = new OleDbCommand(@"SELECT * FROM [Symbols$]", cnCSV);
-                OleDbDataAdapter daCSV = new OleDbDataAdapter();
-                daCSV.SelectCommand = cmdSelect;
-                System.Data.DataTable dtCSV = new System.Data.DataTable();
-                daCSV.Fill(dtCSV);
-                cnCSV.Close();
-                daCSV = null;
-                return dtCSV;
+                // Define data range (including axis labels)
+                var dataRange = worksheet.Cells[2, 1, 2 + rows, 1 + cols];
+
+                // Add chart - EPPlus supports Surface3D chart
+                var chart = worksheet.Drawings.AddChart("Chart_" + mapname, eChartType.Surface);
+                chart.SetPosition(400, 100);
+                chart.SetSize(400, 300);
+
+                // Set data source
+                var series = chart.Series.Add(dataRange, dataRange);
+
+                // Set title
+                chart.Title.Text = mapname;
+                chart.Title.Font.Bold = true;
+                chart.Title.Font.Size = 12;
+
+                // Remove legend
+                chart.Legend.Remove();
+
+                // Note: EPPlus has limited support for axis customization on 3D charts
+                // If you need more advanced 3D visualization, consider exporting raw data
+                // and using specialized charting tools
             }
             catch (Exception ex)
             {
-                Console.WriteLine(ex.Message);
-                return null;
+                // Chart creation is not critical, log and continue
+                Console.WriteLine("Failed to create chart: " + ex.Message);
             }
-            finally { }
         }
     }
 }

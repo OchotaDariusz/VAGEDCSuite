@@ -2810,7 +2810,8 @@ namespace VAGSuite
 
         private void ImportFileInExcelFormat()
         {
-            _exportService.ImportFileInExcelFormat(Tools.Instance.m_currentfile, Tools.Instance.m_symbols);
+            string importedSymbolName = string.Empty;
+            _exportService.ImportFileInExcelFormat(Tools.Instance.m_currentfile, Tools.Instance.m_symbols, out importedSymbolName);
         }
 
         private void ImportExcelSymbol(string symbolname, string filename)
